@@ -4589,8 +4589,8 @@ window.CocLive = (() => {
   function liveStart() {
     if (!LIVE) return;
     document.querySelectorAll(".live-only").forEach(el => { el.hidden = false; });
-    Object.keys(liveMap).forEach(id => { if (!book.chars[id]) delete liveMap[id]; else liveSeen[id] = liveSnap(book.chars[id]); });
-    saveLiveMap();
+    // 없는 캐릭터를 여기서 지우진 않음: 같은 브라우저의 옛 탭(낡은 book)이 연동 목록을 잘라 버릴 수 있어서. 시트를 지울 땐 liveForget이 뺌
+    Object.keys(liveMap).forEach(id => { if (book.chars[id]) liveSeen[id] = liveSnap(book.chars[id]); });
     if (Object.keys(liveMap).length) { liveEnsureConn(); livePushAll(); }
   }
 
