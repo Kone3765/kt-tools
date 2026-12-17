@@ -793,6 +793,7 @@ html.viewmode .gl-item { cursor: default; }
 //   kp/<탁>/<uid>    = 키퍼 키 (키가 맞아야 써짐 → 이 uid는 그 탁 전체를 읽을 수 있음)
 //   c/<탁>/<uid>/<캐릭터 id> = { d: JSON 글자, img: 이미지 data URL, u: 시트 수정 시각, at: 서버 시각 }  (플레이어는 자기 uid 칸만)
 //   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
+//   g/<탁>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
 // 로그인은 익명(브라우저마다 uid 하나, 사이트 데이터를 지우면 새 uid)
 window.CocLive = (() => {
   "use strict";
@@ -895,10 +896,31 @@ window.CocLive = (() => {
   async function dropTable(t) {
     const { D, db } = await init();
     await D.set(D.ref(db, "x/" + t), true);
-    const snap = await D.get(D.ref(db, "c/" + t));
-    const upd = {};
-    snap.forEach(u => { upd[u.key] = null; });
-    if (Object.keys(upd).length) await D.update(D.ref(db, "c/" + t), upd);
+    for (const top of ["c", "g"]) {
+      const snap = await D.get(D.ref(db, top + "/" + t));
+      const upd = {};
+      snap.forEach(u => { upd[u.key] = null; });
+      if (Object.keys(upd).length) await D.update(D.ref(db, top + "/" + t), upd);
+    }
+  }
+  // 키퍼 → 플레이어: 세션 로그에서 성공한 기능(성장 체크)
+  async function sendGrow(t, cid, title, skills) {
+    const { D, db } = await init();
+    await D.set(D.ref(db, "g/" + t + "/" + cid), { id: rid(10), at: D.serverTimestamp(), title: String(title || "").slice(0, 80), s: JSON.stringify(skills) });
+  }
+  // 플레이어: 내 시트에 온 성장 체크 지켜보기. cb({id, at, title, skills} | null)
+  function watchGrow(t, cid, cb, onErr) {
+    let off = null, dead = false;
+    init().then(({ D, db }) => {
+      if (dead) return;
+      off = D.onValue(D.ref(db, "g/" + t + "/" + cid), snap => {
+        const v = snap.val();
+        let s = null;
+        try { s = v && JSON.parse(v.s); } catch (e) {}
+        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String) } : null);
+      }, e => onErr && onErr(why(e)));
+    }, e => onErr && onErr(why(e)));
+    return () => { dead = true; if (off) off(); };
   }
   async function isClosed(t) {
     const { D, db } = await init();
@@ -933,7 +955,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, onConn, why, T_RE, K_RE };
+  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, onConn, why, T_RE, K_RE };
 })();
 </script>
 <script>
@@ -3742,6 +3764,7 @@ window.CocLive = (() => {
         if (sent === "stale") s.stale = true; // 같은 브라우저의 다른 탭이 더 새 내용을 올려 둠 → 이 탭의 옛 내용으로 안 덮어씀
         if (sent === true) s.stale = false;
         if (sent === true || !s.at) s.at = Date.now();
+        liveWatchGrowFor(id); // 서버에 시트가 있으니 키퍼의 성장 체크를 받을 수 있음
         paintLive();
       }, e => {
         clearTimeout(slow);
@@ -3768,6 +3791,7 @@ window.CocLive = (() => {
     if (!v) return;
     delete liveMap[id];
     delete liveSent[id];
+    liveStopGrow(id);
     saveLiveMap();
     if (LIVE) LIVE.dropMine(v.t, id).catch(() => {});
   }
@@ -3795,7 +3819,9 @@ window.CocLive = (() => {
     const off = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "연동 끊기" });
     off.addEventListener("click", liveDisconnect);
     head.appendChild(off);
-    box.replaceChildren(head, mkSpan("", "시트를 고치면 키퍼 보드에 바로 반영돼요. 다른 플레이어는 이 시트를 볼 수 없어요."));
+    const parts = [head, mkSpan("", "시트를 고치면 키퍼 보드에 바로 반영돼요. 다른 플레이어는 이 시트를 볼 수 없어요.")];
+    if (s.grow) parts.push(mkSpan("live-st", "📜 " + (s.grow.title ? "「" + s.grow.title + "」 " : "") + "세션 로그로 성공 체크를 받았어요 · " + (s.grow.list.join(", ") || "맞는 기능 없음")));
+    box.replaceChildren(...parts);
   }
 
   // ---- 키퍼: 보드 위 「탁」 탭 ----
@@ -3887,6 +3913,7 @@ window.CocLive = (() => {
       liveTables = liveTables.filter(x => x.t !== tb.t); saveLiveTables(); liveUnwatch(tb.t); boardView = ""; boardTab = "all"; paintBoard();
     });
     const name = "「" + (tb.title || "이름 없음") + "」";
+    if (r.rows.length) { liveGrowInput(tb.t); btn("📜 세션 로그로 성장 체크", () => liveGrowPick(tb.t)); }
     if (!r.locked) btn("🔒 탁 잠그기", async () => {
       if (!(await askConfirm(name + " 탁을 잠글까요?", "세션이 끝났을 때 쓰세요. 지금 시트들이 이 보드에 그대로 남고, 플레이어가 나중에 시트를 고쳐도(성장·다른 키퍼 탁에 데려가기 등) 이 탁엔 안 올라와요. 「잠금 풀기」로 되돌릴 수 있어요.", "잠그기"))) return;
       LIVE.lockTable(tb.t, true).then(() => setStatus(name + " 탁을 잠갔어요. 보드엔 지금 시트가 남아요."), err => setStatus("잠그지 못했어요 — " + LIVE.why(err), true));
@@ -3953,6 +3980,228 @@ window.CocLive = (() => {
     setStatus("「" + (C.prof.name || "이름 없음") + "」을(를) " + (mk.title ? "「" + mk.title + "」 " : "") + "키퍼 보드에 연결했어요. 이제 고치면 키퍼 보드에 바로 반영돼요." +
       (moved ? " 「" + moved + "」 키퍼 보드엔 지금까지의 시트가 그대로 남고, 앞으로 고친 내용은 안 가요." : ""));
   });
+  // ---- 세션 로그로 성장 체크 (코코포리아 로그 HTML) ----
+  // 키퍼: 보드의 탁 화면에서 로그를 올림 → 말한 사람 = 이 탁 캐릭터(이름의 [원어 이름]·(…)은 빼고 비교, 안 맞으면 직접 고름)
+  //       → 성공한 판정(보통·어려운·극단적·대성공·스페셜…)의 기능 이름을 그 캐릭터 시트의 기능과 맞춤 → 목록 확인 → g/<탁>/<캐릭터>로 보냄
+  // 플레이어: 연동 중인 시트가 g/<탁>/<캐릭터>를 지켜보다가 받은 기능에 성공 체크(같은 로그는 한 번만)
+  const liveNormSkill = s => String(s || "").replace(/[\s　]/g, "").replace(/[（【「『〈《［\[]/g, "(").replace(/[）】」』〉》］\]]/g, ")").replace(/^\((.*)\)$/, "$1").toLowerCase();
+  const liveNormName = s => String(s || "").replace(/\[[^\]]*\]|［[^］]*］|\([^)]*\)|（[^）]*）|【[^】]*】/g, "").replace(/[\s　]/g, "").toLowerCase();
+  // 성장 대상이 아닌 판정(특성치·이성·행운·아이디어 등) — 목록에선 개수만 보여 줌
+  const LIVE_NOT_SKILL = /이성|正気|SAN|행운|幸運|아이디어|지식|근력|건강|크기|민첩|외모|지능|정신|교육|이동|체력|마력|STR|CON|SIZ|DEX|APP|INT|POW|EDU|LUC|판정$|체크$/i;
+  function liveParseLog(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html"); // 스크립트는 안 돌아감(글자만 읽음)
+    const rolls = [];
+    doc.querySelectorAll("p").forEach(p => {
+      const sp = p.querySelectorAll(":scope > span");
+      if (sp.length < 3) return;
+      const tab = sp[0].textContent.trim().replace(/^\[|\]$/g, ""), who = sp[1].textContent.trim();
+      String(sp[2].textContent).split(/\n/).forEach(line => {
+        line = line.trim();
+        const m = line.match(/^(.*?)[(（]\s*1D100\s*(?:<=|＜＝|≦)[^)）]*[)）](.*)$/i);
+        if (!m || !/<=|＜＝/.test(m[1])) return; // 판정 명령(cc<=, ccb<= …)이 있는 줄만
+        // 「cc<=62 듣기」「scc<=60 촉수」「cc-1<=75 민첩」「CC(1)<=70 관찰력」「ccb<=65 관찰력」 → 기능 이름만
+        const name = m[1].replace(/^\s*(?:x\d+\s+)?s?[A-Za-z]+(?:\([+-]?\d+\)|[+-]\d+)?\s*(?:<=|＜＝)\s*[\d+\-*/()]+\s*/i, "").trim();
+        const res = m[2].split(/[＞>]/).pop().trim();
+        const ok = /성공|스페셜|크리티컬|成功|スペシャル|クリティカル|success|special|critical/i.test(res) && !/실패|펌블|失敗|ファンブル|fail|fumble/i.test(res);
+        if (name) rolls.push({ tab, who, name, res, ok, secret: /^\s*s/i.test(m[1]) });
+      });
+    });
+    return rolls;
+  }
+  // 캐릭터 시트의 기능 이름 목록(성장 안 하는 기능은 off)
+  function liveSkillEntries(c) {
+    return withChar(c, () => {
+      const out = [];
+      SKILLS.forEach(s0 => {
+        const off = !!(s0.cm || s0.noCheck);
+        const l = skillLabel(s0);
+        if (l) out.push({ label: l, off });
+        dupsOf(s0.id).forEach(x => { const l2 = extraLabel(x); if (l2) out.push({ label: l2, off }); });
+      });
+      C.extra.filter(x => !x.dup).forEach(x => { const l = extraLabel(x); if (l) out.push({ label: l, off: false }); });
+      return out;
+    });
+  }
+  // 판정 이름 → 시트 기능: 같은 이름 > 이름이 기능으로 시작(「듣기(문 너머)」) > 전문 분야만 적음(「영어」) > 계열만 적었고 그 계열이 하나뿐
+  function liveMatchSkill(entries, name) {
+    const n = liveNormSkill(name);
+    if (!n) return null;
+    let hit = entries.find(e => liveNormSkill(e.label) === n);
+    if (!hit) hit = entries.filter(e => { const k = liveNormSkill(e.label); return k.length >= 2 && n.startsWith(k); }).sort((a, b) => b.label.length - a.label.length)[0];
+    if (!hit) hit = entries.find(e => { const m = liveNormSkill(e.label).match(/\((?:[^:)]*:)?([^)]*)\)$/); return m && m[1] === n; });
+    if (!hit) { const fam = entries.filter(e => liveNormSkill(e.label).split("(")[0] === n); if (fam.length === 1) hit = fam[0]; }
+    return hit || null;
+  }
+  function liveGrowStyle() {
+    if (document.getElementById("lgCss")) return;
+    const st = document.createElement("style");
+    st.id = "lgCss";
+    st.textContent = ".grow-list{display:grid;gap:12px;max-height:60vh;overflow:auto;padding-right:4px}.grow-who{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:6px}.grow-who h3{margin:0;font-size:15px}.grow-who h3 small{font-weight:400;color:var(--muted);font-size:12.5px}.grow-chips{display:flex;flex-wrap:wrap;gap:6px 12px}.grow-chips label{display:inline-flex;align-items:center;gap:5px;font-size:14px;cursor:pointer}.grow-note{font-size:12.5px;color:var(--muted)}.grow-map{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13.5px}.grow-map .sel{width:auto;min-width:9em;max-width:16em;padding:4px 8px;font-size:13.5px}";
+    document.head.appendChild(st);
+  }
+  function liveGrowDialog() {
+    let d = $("lgDlg");
+    if (d) return d;
+    liveGrowStyle();
+    d = document.createElement("dialog");
+    d.className = "dlg wide";
+    d.id = "lgDlg";
+    d.setAttribute("aria-labelledby", "lgTitle");
+    d.innerHTML = '<h2 id="lgTitle">세션 로그로 성장 체크</h2><div class="field"><label for="lgName">세션 이름 <small>(플레이어 시트에 같이 보여요)</small></label><input class="fi" id="lgName" autocomplete="off"></div><div class="grow-list" id="lgList"></div><p class="dlg-err" id="lgErr" hidden></p><div class="dlg-actions"><button type="button" class="btn" id="lgCancel">취소</button><button type="button" class="btn primary" id="lgSend">플레이어 시트에 성공 체크 보내기</button></div>';
+    document.body.appendChild(d);
+    $("lgCancel").addEventListener("click", () => d.close());
+    return d;
+  }
+  function liveGrowFromLog(t, file) {
+    const r = liveRows[t];
+    if (!LIVE || !r || !r.rows.length) { setStatus("이 탁에 아직 캐릭터가 없어요.", true); return; }
+    file.text().then(html => {
+      const rolls = liveParseLog(html);
+      if (!rolls.length) { setStatus("이 파일에서 판정을 못 찾았어요. 코코포리아 「로그 출력」으로 받은 HTML인지 확인해 주세요.", true); return; }
+      const chars = r.rows.map(x => ({ x, key: liveNormName(x.c.prof.name), entries: liveSkillEntries(x.c) }));
+      const who = new Map(); // 말한 사람 → 판정들
+      rolls.forEach(x => { if (!who.has(x.who)) who.set(x.who, []); who.get(x.who).push(x); });
+      const auto = new Map(); // 말한 사람 → 캐릭터(자동)
+      who.forEach((_, name) => {
+        const k = liveNormName(name);
+        const hit = chars.find(ch => ch.key && (ch.key === k || (k.length >= 2 && (ch.key.startsWith(k) || k.startsWith(ch.key)))));
+        if (hit) auto.set(name, hit);
+      });
+      const pick = new Map(auto); // 키퍼가 바꿀 수 있음
+      const d = liveGrowDialog();
+      $("lgName").value = file.name.replace(/\.html?$/i, "").replace(/\s*\[[^\]]*\]\s*$/, "").trim().slice(0, 60);
+      $("lgErr").hidden = true;
+      const sel = new Map(); // 캐릭터 key → Set(라벨)
+      function paint() {
+        const list = $("lgList");
+        list.replaceChildren();
+        // 캐릭터별로 성공한 기능 모으기
+        chars.forEach(ch => {
+          const mine = [...who.entries()].filter(([name]) => pick.get(name) === ch).flatMap(([, rs]) => rs);
+          const okRolls = mine.filter(x => x.ok);
+          const got = new Map(), off = new Set(), notSkill = new Set(), unknown = new Set();
+          okRolls.forEach(x => {
+            const e = liveMatchSkill(ch.entries, x.name);
+            if (e && e.off) off.add(e.label);
+            else if (e) got.set(e.label, (got.get(e.label) || 0) + 1);
+            else if (LIVE_NOT_SKILL.test(x.name)) notSkill.add(x.name);
+            else unknown.add(x.name);
+          });
+          if (!sel.has(ch.x.e.key)) sel.set(ch.x.e.key, new Set(got.keys()));
+          const chosen = sel.get(ch.x.e.key);
+          [...chosen].forEach(l => { if (!got.has(l)) chosen.delete(l); });
+          const box = document.createElement("section");
+          box.className = "grow-who";
+          const h = document.createElement("h3");
+          h.append(ch.x.c.prof.name || "이름 없음");
+          const speakers = [...who.keys()].filter(n => pick.get(n) === ch);
+          h.appendChild(Object.assign(document.createElement("small"), { textContent: "  로그 이름: " + (speakers.join(", ") || "없음") + " · 판정 " + mine.length + "번 중 성공 " + okRolls.length + "번" }));
+          box.appendChild(h);
+          const chips = document.createElement("div");
+          chips.className = "grow-chips";
+          if (!got.size) chips.appendChild(mkSpan("grow-note", "성장 체크할 기능이 없어요."));
+          got.forEach((n, l) => {
+            const lab = document.createElement("label");
+            const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: chosen.has(l) });
+            cb.addEventListener("change", () => { if (cb.checked) chosen.add(l); else chosen.delete(l); });
+            lab.append(cb, l + (n > 1 ? " ×" + n : ""));
+            chips.appendChild(lab);
+          });
+          box.appendChild(chips);
+          const notes = [];
+          if (unknown.size) notes.push("시트에 없는 이름이라 뺀 것: " + [...unknown].join(", ") + " (플레이어가 시트에서 직접 체크해 주세요)");
+          if (off.size) notes.push("성장 없는 기능: " + [...off].join(", "));
+          if (notSkill.size) notes.push("기능이 아닌 판정 " + notSkill.size + "가지(" + [...notSkill].slice(0, 6).join(", ") + (notSkill.size > 6 ? " …" : "") + ")는 뺐어요");
+          notes.forEach(t2 => box.appendChild(mkSpan("grow-note", t2)));
+          list.appendChild(box);
+        });
+        // 이 탁 캐릭터와 이름이 안 맞은 사람(KP·NPC 포함) — 성공한 판정이 있으면 직접 고를 수 있게
+        const rest = [...who.entries()].filter(([name, rs]) => !auto.has(name) && rs.some(x => x.ok));
+        if (rest.length) {
+          const box = document.createElement("section");
+          box.className = "grow-who";
+          box.appendChild(Object.assign(document.createElement("h3"), { textContent: "이름이 안 맞은 사람" }));
+          box.appendChild(mkSpan("grow-note", "KP·NPC는 그대로 두세요. 코코포리아 이름이 시트 이름과 달라서 안 맞은 탐사자만 골라 주세요."));
+          rest.forEach(([name, rs]) => {
+            const row = document.createElement("div");
+            row.className = "grow-map";
+            const s = document.createElement("select");
+            s.className = "sel";
+            s.appendChild(Object.assign(document.createElement("option"), { value: "", textContent: "(빼기)" }));
+            chars.forEach((ch, i) => s.appendChild(Object.assign(document.createElement("option"), { value: String(i), textContent: ch.x.c.prof.name || "이름 없음" })));
+            s.value = pick.has(name) ? String(chars.indexOf(pick.get(name))) : "";
+            s.addEventListener("change", () => { if (s.value === "") pick.delete(name); else pick.set(name, chars[+s.value]); paint(); });
+            row.append(mkSpan("", name + " (성공 " + rs.filter(x => x.ok).length + "번) →"), s);
+            box.appendChild(row);
+          });
+          list.appendChild(box);
+        }
+      }
+      paint();
+      const send = $("lgSend").cloneNode(true); // 이전 열기의 리스너 떼기
+      $("lgSend").replaceWith(send);
+      send.addEventListener("click", async () => {
+        const jobs = chars.map(ch => ({ ch, skills: [...(sel.get(ch.x.e.key) || [])] })).filter(j => j.skills.length);
+        if (!jobs.length) { $("lgErr").textContent = "보낼 기능이 없어요."; $("lgErr").hidden = false; return; }
+        send.disabled = true;
+        try {
+          await Promise.all(jobs.map(j => LIVE.sendGrow(t, j.ch.x.e.cid, $("lgName").value.trim(), j.skills)));
+          d.close();
+          setStatus(jobs.length + "명의 시트에 성공 체크를 보냈어요: " + jobs.map(j => (j.ch.x.c.prof.name || "이름 없음") + "(" + j.skills.join(", ") + ")").join(" · ") + ". 플레이어가 시트를 열면 체크돼요.");
+        } catch (err) { $("lgErr").textContent = "보내지 못했어요 — " + LIVE.why(err); $("lgErr").hidden = false; }
+        send.disabled = false;
+      });
+      d.showModal();
+    }, () => setStatus("파일을 읽지 못했어요.", true));
+  }
+  // 로그 파일 고르기 칸(보드에 하나, 숨김). 지금 보고 있는 탁으로 보냄
+  var liveGrowT = "";
+  function liveGrowInput(t) {
+    let inp = $("lgIn");
+    if (!inp) {
+      inp = Object.assign(document.createElement("input"), { type: "file", id: "lgIn", accept: ".html,.htm,text/html", hidden: true });
+      inp.setAttribute("aria-label", "코코포리아 세션 로그 HTML");
+      inp.addEventListener("change", () => { const f = inp.files[0]; inp.value = ""; if (f && liveGrowT) liveGrowFromLog(liveGrowT, f); });
+      $("board").appendChild(inp);
+    }
+    liveGrowT = t;
+    return inp;
+  }
+  const liveGrowPick = t => liveGrowInput(t).click();
+  // 플레이어: 받은 성장 체크를 시트에 찍음
+  var liveGrowWatch = {};
+  function liveWatchGrowFor(id) {
+    const v = liveMap[id];
+    if (!LIVE || !v) return;
+    const w = liveGrowWatch[id];
+    if (w && w.t === v.t && !w.err) return;
+    if (w) w.off();
+    const rec = { t: v.t, err: false };
+    rec.off = LIVE.watchGrow(v.t, id, g => liveGotGrow(id, g), () => { rec.err = true; }); // 아직 시트가 안 올라갔으면 권한 거절 → 다음 전송 뒤 다시
+    liveGrowWatch[id] = rec;
+  }
+  function liveStopGrow(id) { if (liveGrowWatch[id]) { liveGrowWatch[id].off(); delete liveGrowWatch[id]; } }
+  function liveGotGrow(id, g) {
+    const c = book.chars[id];
+    if (!g || !c || viewMode || !g.skills.length) return;
+    c.growLogs = Array.isArray(c.growLogs) ? c.growLogs : [];
+    if (c.growLogs.includes(g.id)) return;
+    const want = new Set(g.skills.map(liveNormSkill)), hit = [];
+    withChar(c, () => {
+      SKILLS.forEach(s0 => {
+        const off = !!(s0.cm || s0.noCheck);
+        if (!off && want.has(liveNormSkill(skillLabel(s0)))) { skillState(s0.id).succ = true; hit.push(skillLabel(s0)); }
+        dupsOf(s0.id).forEach(x => { if (!off && want.has(liveNormSkill(extraLabel(x)))) { x.succ = true; hit.push(extraLabel(x)); } });
+      });
+      C.extra.filter(x => !x.dup).forEach(x => { if (want.has(liveNormSkill(extraLabel(x)))) { x.succ = true; hit.push(extraLabel(x)); } });
+    });
+    c.growLogs = c.growLogs.concat(g.id).slice(-20);
+    (liveSent[id] || (liveSent[id] = {})).grow = { title: g.title, list: hit, at: Date.now() };
+    if (C === c) { buildSkills(); refresh(); }
+    saveNow();
+    setStatus("키퍼가 " + (g.title ? "「" + g.title + "」 " : "") + "세션 로그로 성공 체크를 보냈어요" + (c !== C ? "(" + (c.prof.name || "이름 없음") + ")" : "") + ": " + (hit.join(", ") || "이 시트에 맞는 기능이 없어요") + ".");
+  }
+
   // 메이킹 링크 페이지(다른 탭)에서 새 탁을 만들면 열려 있는 보드에도 바로 탭이 생김
   window.addEventListener("storage", ev => { if (ev.key === LIVE_TABLES_KEY && LIVE && boardOpen) { liveWatchAll(); paintBoard(); } });
   // 시작할 때: 연동 중인 시트가 있으면 연결하고 한 번 보냄(꺼져 있는 동안 고친 것까지)

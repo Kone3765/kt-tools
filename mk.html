@@ -185,6 +185,7 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
 //   kp/<탁>/<uid>    = 키퍼 키 (키가 맞아야 써짐 → 이 uid는 그 탁 전체를 읽을 수 있음)
 //   c/<탁>/<uid>/<캐릭터 id> = { d: JSON 글자, img: 이미지 data URL, u: 시트 수정 시각, at: 서버 시각 }  (플레이어는 자기 uid 칸만)
 //   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
+//   g/<탁>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
 // 로그인은 익명(브라우저마다 uid 하나, 사이트 데이터를 지우면 새 uid)
 window.CocLive = (() => {
   "use strict";
@@ -287,10 +288,31 @@ window.CocLive = (() => {
   async function dropTable(t) {
     const { D, db } = await init();
     await D.set(D.ref(db, "x/" + t), true);
-    const snap = await D.get(D.ref(db, "c/" + t));
-    const upd = {};
-    snap.forEach(u => { upd[u.key] = null; });
-    if (Object.keys(upd).length) await D.update(D.ref(db, "c/" + t), upd);
+    for (const top of ["c", "g"]) {
+      const snap = await D.get(D.ref(db, top + "/" + t));
+      const upd = {};
+      snap.forEach(u => { upd[u.key] = null; });
+      if (Object.keys(upd).length) await D.update(D.ref(db, top + "/" + t), upd);
+    }
+  }
+  // 키퍼 → 플레이어: 세션 로그에서 성공한 기능(성장 체크)
+  async function sendGrow(t, cid, title, skills) {
+    const { D, db } = await init();
+    await D.set(D.ref(db, "g/" + t + "/" + cid), { id: rid(10), at: D.serverTimestamp(), title: String(title || "").slice(0, 80), s: JSON.stringify(skills) });
+  }
+  // 플레이어: 내 시트에 온 성장 체크 지켜보기. cb({id, at, title, skills} | null)
+  function watchGrow(t, cid, cb, onErr) {
+    let off = null, dead = false;
+    init().then(({ D, db }) => {
+      if (dead) return;
+      off = D.onValue(D.ref(db, "g/" + t + "/" + cid), snap => {
+        const v = snap.val();
+        let s = null;
+        try { s = v && JSON.parse(v.s); } catch (e) {}
+        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String) } : null);
+      }, e => onErr && onErr(why(e)));
+    }, e => onErr && onErr(why(e)));
+    return () => { dead = true; if (off) off(); };
   }
   async function isClosed(t) {
     const { D, db } = await init();
@@ -325,7 +347,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, onConn, why, T_RE, K_RE };
+  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, onConn, why, T_RE, K_RE };
 })();
 </script>
 <script>
