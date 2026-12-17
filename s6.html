@@ -4485,9 +4485,31 @@ window.CocLive = (() => {
   // 메이킹 링크 페이지(다른 탭)에서 새 탁을 만들면 열려 있는 보드에도 바로 탭이 생김(로그인했으면 계정 탁 목록에도)
   window.addEventListener("storage", ev => { if (ev.key === LIVE_TABLES_KEY && LIVE) { loadLiveTables(); liveSyncTables(); if (boardOpen) { liveWatchAll(); paintBoard(); } } });
   // 시작할 때: 연동 중인 시트가 있으면 연결하고 한 번 보냄(꺼져 있는 동안 고친 것까지)
+  // 「내 캐릭터」 목록(웹판 index.html)에서 왔을 때: #open.<캐릭터 id> → 그 시트 열기, #new → 새 시트
+  function liveOpenHash() {
+    const clear = () => { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} };
+    const m = location.hash.match(/^#open\.([A-Za-z0-9_-]{1,40})$/);
+    if (m) {
+      if (book.chars[m[1]]) openChar(m[1]); else setStatus("그 캐릭터를 이 브라우저에서 못 찾았어요.", true);
+      clear();
+    } else if (location.hash === "#new") {
+      addChar(blankChar("each"));
+      setStatus("새 캐릭터 시트를 만들었어요. 위의 탭에서 개별 굴리기·일괄 굴리기를 고를 수 있어요.");
+      clear();
+    }
+  }
   function liveStart() {
+    liveOpenHash();
     if (!LIVE) return;
     document.querySelectorAll(".live-only").forEach(el => { el.hidden = false; });
+    // 웹판: 맨 위에 「내 캐릭터」(6판·7판 합친 목록)로 가는 버튼
+    if (!$("homeBtn")) {
+      const pk = document.querySelector(".picker");
+      const a = Object.assign(document.createElement("a"), { className: "btn", id: "homeBtn", href: "./", textContent: "← 내 캐릭터" });
+      a.title = "6판·7판 캐릭터를 한 목록으로 보기";
+      a.style.textDecoration = "none";
+      pk.insertBefore(a, pk.firstChild);
+    }
     // 없는 캐릭터를 여기서 지우진 않음: 같은 브라우저의 옛 탭(낡은 book)이 연동 목록을 잘라 버릴 수 있어서. 시트를 지울 땐 liveForget이 뺌
     Object.keys(liveMap).forEach(id => { if (book.chars[id]) liveSeen[id] = liveSnap(book.chars[id]); });
     if (Object.keys(liveMap).length) { liveEnsureConn(); livePushAll(); }
