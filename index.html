@@ -9,7 +9,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@700&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <style>
-/* 6판·7판 시트(같은 사이트)의 브라우저 저장소를 같이 읽어서 한 목록으로 보여 줌. 카드를 누르면 그 판 시트에서 그 캐릭터가 열림(#open.<id>) */
+/* 6판·7판 시트(같은 사이트)의 브라우저 저장소를 같이 읽어서 한 목록으로 보여 줌. 카드를 누르면 그 판 시트에서 그 캐릭터가 열림(#open.<id>)
+   구글 로그인 상태면 계정 백업(u/<uid>)도 읽어서 이 기기에 없는 캐릭터를 「☁ 계정에만 있음」으로 보여 줌 → 누르면 시트가 계정에서 불러옴(#restore.<id>)
+   빌드: _build/live/home_build.py → 웹판/index.html (live.js가 들어감) */
 :root {
   --bg: #E8EDEA; --surface: #F8FAF8; --surface-2: #EEF3F0; --ink: #16201D; --muted: #59675F; --line: #C8D2CC;
   --accent: #1C625C; --accent-ink: #FFFFFF; --e6: #1C625C; --e6-soft: #D5E7E1; --e7: #5A3E96; --e7-soft: #E4DAF4;
@@ -40,8 +42,18 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
 .search { font: inherit; font-size: 14px; padding: 7px 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); min-width: 0; flex: 1 1 200px; max-width: 320px; }
 .search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-a.card { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: start; text-decoration: none; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-a.card:hover, a.card:focus-visible { border-color: var(--accent); outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.card { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.card:hover, .card:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.card a.open { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: start; text-decoration: none; color: inherit; padding: 12px 40px 12px 12px; border-radius: 10px; outline: none; }
+.card .del { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 19px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+.card .del:hover, .card .del:focus-visible { background: var(--surface-2); color: #A33A2E; outline: none; }
+.dlg { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 18px 20px; max-width: min(440px, calc(100vw - 32px)); box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.dlg::backdrop { background: rgba(10, 16, 14, .45); }
+.dlg h2 { margin: 0 0 8px; font-size: 17px; }
+.dlg p { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.dlg label { display: flex; align-items: center; gap: 7px; font-size: 14px; margin: 0 0 12px; cursor: pointer; }
+.dlg .row { display: flex; justify-content: flex-end; gap: 8px; }
+.btn.danger { background: #A33A2E; border-color: #A33A2E; color: #fff; }
 .pic { width: 76px; height: 76px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; display: grid; place-items: center; font-family: var(--font-display); font-size: 28px; color: var(--muted); }
 .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .info { display: grid; gap: 3px; min-width: 0; }
@@ -55,6 +67,13 @@ a.card:hover, a.card:focus-visible { border-color: var(--accent); outline: none;
 .scen span { font-size: 12.5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scen .none { background: transparent; border: 0; padding: 0; color: var(--muted); }
 .empty { margin: 0; padding: 28px 16px; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; }
+.cloud { flex: none; font-size: 12px; font-weight: 700; color: var(--accent); }
+.card.remote { border-style: dashed; background: transparent; }
+.card.remote .pic { opacity: .75; }
+.rbadge { flex: none; font-size: 12px; font-weight: 700; border-radius: 4px; padding: 1px 7px; background: var(--surface-2); color: var(--accent); border: 1px solid var(--line); }
+.acct { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); }
+.acct b { color: var(--ink); font-weight: 600; }
+.linkbtn { font: inherit; font-size: 13px; border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; }
 .foot { font-size: 13px; color: var(--muted); margin: 0; }
 .foot a { color: var(--accent); }
 [hidden] { display: none !important; }
@@ -81,57 +100,395 @@ a.card:hover, a.card:focus-visible { border-color: var(--accent); outline: none;
     </div>
     <input class="search" id="q" type="search" placeholder="이름·직업·시나리오 찾기" aria-label="캐릭터 찾기" autocomplete="off">
   </div>
+  <div class="acct" id="acct" hidden role="status" aria-live="polite"></div>
   <div class="grid" id="grid"></div>
   <p class="empty" id="empty" hidden></p>
-  <p class="foot">캐릭터는 이 브라우저에 저장돼요. 시트 위쪽 「구글로 로그인」을 하면 계정에 백업돼서 다른 기기에서도 되돌릴 수 있어요. · <a href="mk.html">캐릭터 메이킹 링크 (키퍼용)</a></p>
+  <dialog class="dlg" id="delDlg" aria-labelledby="delTitle">
+    <h2 id="delTitle"></h2>
+    <p id="delBody"></p>
+    <label id="delAcctRow" hidden><input type="checkbox" id="delAcct"> 계정 백업도 같이 지우기</label>
+    <div class="row"><button type="button" class="btn" id="delNo">취소</button><button type="button" class="btn danger" id="delYes">삭제</button></div>
+  </dialog>
+  <p class="foot">캐릭터는 이 브라우저에 저장돼요. 「구글로 로그인」을 하면 계정에 백업돼서 다른 기기에서도 이 목록에 보이고 불러올 수 있어요. · <a href="mk.html">캐릭터 메이킹 링크 (키퍼용)</a></p>
 </main>
+<script>
+// ===== 실시간 키퍼 보드 (Firebase Realtime Database) =====
+// 웹판(GitHub Pages)에만 들어감. claude.ai 아티팩트·로컬 파일엔 이 스크립트가 없어 window.CocLive가 없음 → 연동 기능이 숨음.
+// 데이터 구조(규칙은 database.rules.json):
+//   tk/<탁>          = 키퍼 키 (아무도 못 읽음, 처음 한 번만 씀)
+//   kp/<탁>/<uid>    = 키퍼 키 (키가 맞아야 써짐 → 이 uid는 그 탁 전체를 읽을 수 있음)
+//   c/<탁>/<uid>/<캐릭터 id> = { d: JSON 글자, img: 이미지 data URL, u: 시트 수정 시각, at: 서버 시각 }  (플레이어는 자기 uid 칸만)
+//   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
+//   g/<탁>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
+//   u/<uid>/<캐릭터 id> = { d, u, at, app }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
+//   ut/<uid>        = 키퍼 탁 목록 JSON (구글 로그인한 키퍼 — 다른 기기에서도 보드 탭이 생기게)
+// 로그인: 기본은 익명(브라우저마다 uid 하나). 「구글로 로그인」은 선택 — 익명 계정에 구글을 이어 붙여서 uid가 그대로 유지됨
+// (그 구글 계정이 다른 기기에서 이미 쓰였으면 그 계정으로 바뀜 → 페이지를 새로 엶)
+window.CocLive = (() => {
+  "use strict";
+  const CFG = {"apiKey": "AIzaSyDtamtIOeZZZF2nckOug38eikuxvnh7gWI", "authDomain": "coc-character-sheet-5d8f9.firebaseapp.com", "databaseURL": "https://coc-character-sheet-5d8f9-default-rtdb.asia-southeast1.firebasedatabase.app", "projectId": "coc-character-sheet-5d8f9", "appId": "1:429330198672:web:d56093219070779f50a815"};
+  const SDK = "https://www.gstatic.com/firebasejs/13.5.1/firebase-";
+  let authBoot = null, authNow = null, boot = null, curUid;
+  const acctCbs = new Set();
+  const acct = u => (u ? { uid: u.uid, google: !u.isAnonymous, name: u.displayName || "", email: u.email || "" } : null);
+  const tellAcct = () => { const a = authNow ? acct(authNow.auth.currentUser) : null; acctCbs.forEach(f => f(a)); };
+  // SDK·로그인 상태만 불러옴(익명 로그인은 아직 안 함)
+  function loadAuth() {
+    if (!authBoot) {
+      authBoot = (async () => {
+        const [F, A, D] = await Promise.all(["app", "auth", "database"].map(m => import(SDK + m + ".js")));
+        const app = F.initializeApp(CFG);
+        const auth = A.getAuth(app);
+        await auth.authStateReady();
+        authNow = { A, D, app, auth, db: D.getDatabase(app) };
+        curUid = auth.currentUser ? auth.currentUser.uid : null;
+        A.onAuthStateChanged(auth, u => {
+          const uid = u ? u.uid : null;
+          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); bk.clear(); }
+          tellAcct();
+        });
+        return authNow;
+      })();
+      authBoot.catch(() => { authBoot = null; });
+    }
+    return authBoot;
+  }
+  // 서버를 쓸 때: 로그인 안 돼 있으면 익명으로
+  function init() {
+    if (!boot) {
+      boot = (async () => {
+        const x = await loadAuth();
+        if (!x.auth.currentUser) await x.A.signInAnonymously(x.auth);
+      })();
+      boot.catch(() => { boot = null; }); // 실패하면 다음 호출 때 다시 시도
+    }
+    return boot.then(() => {
+      if (!authNow.auth.currentUser) { boot = null; return init(); } // 로그아웃 직후
+      return { D: authNow.D, db: authNow.db, uid: authNow.auth.currentUser.uid };
+    });
+  }
+  // ---- 계정(선택 구글 로그인) ----
+  function onAccount(cb) { acctCbs.add(cb); loadAuth().then(() => tellAcct(), () => cb(null)); }
+  // 버튼 클릭에서 바로 불러야 함(중간에 기다리면 팝업이 막힘) → 페이지를 열 때 loadAuth를 미리 해 둠
+  function googleLogin() {
+    if (!authNow) return Promise.reject(new Error("NOT_READY"));
+    const { A, auth } = authNow;
+    const prov = new A.GoogleAuthProvider();
+    prov.setCustomParameters({ prompt: "select_account" });
+    const cur = auth.currentUser;
+    const p = cur && cur.isAnonymous
+      ? A.linkWithPopup(cur, prov).then(() => cur.reload()).then(() => ({ switched: false }))
+      : A.signInWithPopup(auth, prov).then(() => ({ switched: true }));
+    return p.catch(e => {
+      // 이 구글 계정을 다른 기기에서 이미 썼음 → 그 계정으로 로그인(uid가 바뀜)
+      if (e && /credential-already-in-use|email-already-in-use/.test(e.code || "")) {
+        const cred = A.GoogleAuthProvider.credentialFromError(e);
+        if (cred) return A.signInWithCredential(auth, cred).then(() => ({ switched: true }));
+      }
+      throw e;
+    }).then(r => { tellAcct(); return r; });
+  }
+  async function logout() { const x = await loadAuth(); await x.A.signOut(x.auth); }
+  const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => ABC[b & 63]).join("");
+  const T_RE = /^[A-Za-z0-9_-]{8,24}$/, K_RE = /^[A-Za-z0-9_-]{16,40}$/;
+  const why = e => {
+    const s = String((e && (e.code || e.message)) || e || "");
+    if (/TABLE_CLOSED/.test(s)) return "키퍼가 이 탁을 잠갔어요 — 이제 고친 내용은 이 탁으로 안 가요. 다른 키퍼 탁에 데려가려면 그 메이킹 링크를 「받은 링크 열기」에 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요";
+    if (/permission|PERMISSION_DENIED/i.test(s)) return "권한이 없어요(탁이 없거나 키가 틀렸어요)";
+    if (/network|offline|unavailable|Failed to fetch/i.test(s)) return "인터넷 연결을 확인해 주세요";
+    if (/admin-restricted|operation-not-allowed/i.test(s)) return "Firebase에서 이 로그인 방법이 꺼져 있어요";
+    if (/popup-closed-by-user|cancelled-popup-request|user-cancelled/i.test(s)) return "로그인 창을 닫았어요";
+    if (/popup-blocked/i.test(s)) return "브라우저가 로그인 창(팝업)을 막았어요 — 이 사이트 팝업을 허용해 주세요";
+    if (/unauthorized-domain/i.test(s)) return "Firebase 「승인된 도메인」에 이 사이트 주소가 없어요";
+    if (/NOT_READY/.test(s)) return "아직 준비 중이에요 — 잠시 뒤 다시 눌러 주세요";
+    return "연결하지 못했어요 (" + s.slice(0, 80) + ")";
+  };
+
+  // 탁 만들기: 탁 코드 + 키퍼 키를 새로 뽑아 서버에 등록하고, 이 브라우저를 그 탁 키퍼로 올림
+  async function createTable() {
+    const { D, db, uid } = await init();
+    const t = rid(12), k = rid(22);
+    await D.set(D.ref(db, "tk/" + t), k);
+    await D.set(D.ref(db, "kp/" + t + "/" + uid), k);
+    return { t, k };
+  }
+  // 키퍼 링크로 들어온 브라우저를 그 탁 키퍼로 올림(이미 올라 있어도 같은 값을 다시 씀)
+  async function joinKeeper(t, k) {
+    if (!T_RE.test(t) || !K_RE.test(k)) throw new Error("PERMISSION_DENIED");
+    const { D, db, uid } = await init();
+    await D.set(D.ref(db, "kp/" + t + "/" + uid), k);
+  }
+
+  // 플레이어 시트 올리기: 바뀐 게 없으면 안 보냄, 이미지는 바뀔 때만.
+  // u = 시트의 마지막 수정 시각(updatedAt). 서버에 더 새 u가 있으면(같은 브라우저의 다른 탭에서 고침) 안 덮어씀 — 규칙도 더 옛 u는 거절
+  const last = new Map(), known = new Map();
+  const strip = (k, v) => (k === "_row" ? undefined : v);
+  async function pushChar(t, app, c) {
+    if (!T_RE.test(t) || !c || !c.id) return false;
+    const img = (c.prof && c.prof.img) || "";
+    const d = JSON.stringify({ app, v: 1, c: Object.assign({}, c, { prof: Object.assign({}, c.prof, { img: "" }) }) }, strip);
+    const key = t + "/" + c.id, prev = last.get(key) || {};
+    if (prev.d === d && prev.img === img) return false;
+    last.set(key, { d, img });
+    try {
+      const { D, db, uid } = await init();
+      const ref = D.ref(db, "c/" + t + "/" + uid + "/" + c.id);
+      const u = Number(c.updatedAt) || 0;
+      if (!known.has(key)) known.set(key, Number((await D.get(D.child(ref, "u"))).val()) || 0);
+      if (known.get(key) > u) return "stale";
+      const upd = { d, u, at: D.serverTimestamp() };
+      if (prev.img !== img) upd.img = img;
+      await D.update(ref, upd);
+      known.set(key, u);
+      return true;
+    } catch (e) {
+      last.delete(key);
+      // 거절됐으면 키퍼가 탁을 닫았는지 확인(x/<탁>은 로그인한 누구나 읽을 수 있음)
+      if (/permission/i.test(String(e && (e.code || e.message)))) {
+        try { const { D, db } = await init(); if ((await D.get(D.ref(db, "x/" + t))).val() === true) throw new Error("TABLE_CLOSED"); }
+        catch (e2) { if (/TABLE_CLOSED/.test(e2.message)) throw e2; }
+      }
+      throw e;
+    }
+  }
+  // 내 시트를 보드에서 빼기(플레이어가 연동을 끊거나 시트를 지울 때)
+  async function dropMine(t, cid) {
+    if (!T_RE.test(t)) return;
+    const { D, db, uid } = await init();
+    last.delete(t + "/" + cid);
+    known.delete(t + "/" + cid);
+    await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
+  }
+  // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
+  async function dropChar(t, uid, cid) {
+    const { D, db } = await init();
+    await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
+  }
+  // 탁 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
+  async function lockTable(t, on) {
+    const { D, db } = await init();
+    if (on) await D.set(D.ref(db, "x/" + t), true);
+    else await D.remove(D.ref(db, "x/" + t));
+  }
+  // 서버에서 지우기: 먼저 잠가서(다시 올라오지 않게) 올라온 시트를 전부 지움
+  async function dropTable(t) {
+    const { D, db } = await init();
+    await D.set(D.ref(db, "x/" + t), true);
+    for (const top of ["c", "g"]) {
+      const snap = await D.get(D.ref(db, top + "/" + t));
+      const upd = {};
+      snap.forEach(u => { upd[u.key] = null; });
+      if (Object.keys(upd).length) await D.update(D.ref(db, top + "/" + t), upd);
+    }
+  }
+  // 키퍼 → 플레이어: 세션 로그에서 성공한 기능(성장 체크)
+  async function sendGrow(t, cid, title, skills) {
+    const { D, db } = await init();
+    await D.set(D.ref(db, "g/" + t + "/" + cid), { id: rid(10), at: D.serverTimestamp(), title: String(title || "").slice(0, 80), s: JSON.stringify(skills) });
+  }
+  // 플레이어: 내 시트에 온 성장 체크 지켜보기. cb({id, at, title, skills} | null)
+  function watchGrow(t, cid, cb, onErr) {
+    let off = null, dead = false;
+    init().then(({ D, db }) => {
+      if (dead) return;
+      off = D.onValue(D.ref(db, "g/" + t + "/" + cid), snap => {
+        const v = snap.val();
+        let s = null;
+        try { s = v && JSON.parse(v.s); } catch (e) {}
+        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String) } : null);
+      }, e => onErr && onErr(why(e)));
+    }, e => onErr && onErr(why(e)));
+    return () => { dead = true; if (off) off(); };
+  }
+  async function isClosed(t) {
+    const { D, db } = await init();
+    return (await D.get(D.ref(db, "x/" + t))).val() === true;
+  }
+
+  // 키퍼: 탁 지켜보기. cb(목록) — 목록은 [{uid, cid, at, u, app, c}], onLock(잠겼는지)
+  function watchTable(t, k, cb, onErr, onLock) {
+    let off = null, offLock = null, dead = false;
+    joinKeeper(t, k).then(() => init()).then(({ D, db }) => {
+      if (dead) return;
+      if (onLock) offLock = D.onValue(D.ref(db, "x/" + t), s => onLock(s.val() === true), () => {});
+      off = D.onValue(D.ref(db, "c/" + t), snap => {
+        const out = [];
+        snap.forEach(u => {
+          u.forEach(ch => {
+            const v = ch.val() || {};
+            let o = null;
+            try { o = JSON.parse(v.d); } catch (e) {}
+            if (o && o.c && typeof o.c === "object") {
+              if (v.img) o.c.prof = Object.assign({}, o.c.prof, { img: v.img });
+              out.push({ uid: u.key, cid: ch.key, at: Number(v.at) || 0, u: Number(v.u) || 0, app: o.app || "", c: o.c });
+            }
+          });
+        });
+        cb(out);
+      }, e => onErr && onErr(why(e)));
+    }, e => onErr && onErr(why(e)));
+    return () => { dead = true; if (off) off(); if (offLock) offLock(); };
+  }
+  // ---- 계정 백업(구글 로그인했을 때만) ----
+  const bk = new Map();
+  const googleUser = () => { const u = authNow && authNow.auth.currentUser; return u && !u.isAnonymous ? u : null; };
+  async function backupChar(app, c) {
+    await loadAuth();
+    const u = googleUser();
+    if (!u || !c || !c.id || String(c.id).length > 40) return false;
+    const img = (c.prof && c.prof.img) || "";
+    const d = JSON.stringify({ app, v: 1, c: Object.assign({}, c, { prof: Object.assign({}, c.prof, { img: "" }) }) }, strip);
+    const prev = bk.get(c.id) || {};
+    if (prev.d === d && prev.img === img) return false;
+    bk.set(c.id, { d, img });
+    try {
+      const { D, db } = authNow;
+      const upd = {};
+      upd["u/" + u.uid + "/" + c.id] = { d, u: Number(c.updatedAt) || 0, at: D.serverTimestamp(), app };
+      if (prev.img !== img) upd["ui/" + u.uid + "/" + c.id] = img || null;
+      await D.update(D.ref(db), upd);
+      return true;
+    } catch (e) { bk.delete(c.id); throw e; }
+  }
+  // 백업 목록(이미지 빼고). [{cid, u, at, app, c}]
+  async function listBackups() {
+    await loadAuth();
+    const u = googleUser();
+    if (!u) return [];
+    const { D, db } = authNow;
+    const snap = await D.get(D.ref(db, "u/" + u.uid));
+    const out = [];
+    snap.forEach(ch => {
+      const v = ch.val() || {};
+      let o = null;
+      try { o = JSON.parse(v.d); } catch (e) {}
+      if (o && o.c && typeof o.c === "object") out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: o.app || v.app || "", c: o.c });
+    });
+    return out;
+  }
+  async function backupImg(cid) {
+    const u = googleUser();
+    if (!u) return "";
+    const { D, db } = authNow;
+    return String((await D.get(D.ref(db, "ui/" + u.uid + "/" + cid))).val() || "");
+  }
+  async function dropBackup(cid) {
+    const u = googleUser();
+    if (!u) return;
+    const { D, db } = authNow;
+    const upd = {};
+    upd["u/" + u.uid + "/" + cid] = null;
+    upd["ui/" + u.uid + "/" + cid] = null;
+    await D.update(D.ref(db), upd);
+    bk.delete(cid);
+  }
+  // 키퍼 탁 목록: { list: [{t,k,title,at}], gone: [지운 탁 코드] }
+  async function loadAcctTables() {
+    await loadAuth();
+    const u = googleUser();
+    if (!u) return null;
+    const { D, db } = authNow;
+    try { return JSON.parse((await D.get(D.ref(db, "ut/" + u.uid))).val() || "null"); } catch (e) { return null; }
+  }
+  async function saveAcctTables(obj) {
+    await loadAuth();
+    const u = googleUser();
+    if (!u) return;
+    const { D, db } = authNow;
+    await D.set(D.ref(db, "ut/" + u.uid), JSON.stringify(obj));
+  }
+
+  // 서버와 연결돼 있는지
+  function onConn(cb) {
+    init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
+  }
+  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, onConn, why, T_RE, K_RE,
+    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
+})();
+</script>
 <script>
 (() => {
   "use strict";
-  const SRC = [{ ed: "6", key: "coc6-chara-sheet-v1", page: "s6.html" }, { ed: "7", key: "coc7-chara-sheet-v1", page: "s7.html" }];
+  const SRC = [
+    { ed: "6", key: "coc6-chara-sheet-v1", page: "s6.html", app: "coc6-chara-sheet" },
+    { ed: "7", key: "coc7-chara-sheet-v1", page: "s7.html", app: "coc7-chara-sheet" }
+  ];
+  const LIVE = window.CocLive || null;
   const $ = id => document.getElementById(id);
   let ed = "", q = "";
+  let acct = null, acctLoading = !!LIVE, remote = []; // remote: 계정 백업 [{cid, u, at, app, c}]
+  const remoteImg = new Map(); // cid → 이미지(불러오는 중엔 null)
   try { const s = JSON.parse(localStorage.getItem("coc-home-v1") || "{}"); if (s.ed === "6" || s.ed === "7") ed = s.ed; } catch (e) {}
   const str = v => (typeof v === "string" ? v : v == null ? "" : String(v));
+  const readBook = s => { try { const b = JSON.parse(localStorage.getItem(s.key) || "null"); return b && b.chars && typeof b.chars === "object" ? b : null; } catch (e) { return null; } };
+  const item = (s, id, c) => {
+    const p = c.prof && typeof c.prof === "object" ? c.prof : {};
+    const scen = (Array.isArray(c.scen) ? c.scen : []).map(x => str(x && x.title).trim()).filter(Boolean);
+    return { s, id: str(id), name: str(p.name).trim(), job: str(p.job).trim(), age: str(p.age).trim(), player: str(p.player).trim(), img: str(p.img), scen, at: Number(c.updatedAt) || Number(c.createdAt) || 0 };
+  };
   function load() {
     const out = [];
     SRC.forEach(s => {
-      let b = null;
-      try { b = JSON.parse(localStorage.getItem(s.key) || "null"); } catch (e) {}
-      if (!b || !b.chars || typeof b.chars !== "object") return;
-      const ids = Array.isArray(b.order) ? b.order : Object.keys(b.chars);
-      ids.forEach(id => {
-        const c = b.chars[id];
-        if (!c || typeof c !== "object") return;
-        const p = c.prof && typeof c.prof === "object" ? c.prof : {};
-        const scen = (Array.isArray(c.scen) ? c.scen : []).map(x => str(x && x.title).trim()).filter(Boolean);
-        out.push({ s, id: str(id), name: str(p.name).trim(), job: str(p.job).trim(), age: str(p.age).trim(), player: str(p.player).trim(), img: str(p.img), scen, at: Number(c.updatedAt) || Number(c.createdAt) || 0 });
-      });
+      const b = readBook(s);
+      if (!b) return;
+      (Array.isArray(b.order) ? b.order : Object.keys(b.chars)).forEach(id => { const c = b.chars[id]; if (c && typeof c === "object") out.push(item(s, id, c)); });
     });
+    // 계정 백업 중 이 기기에 없는 것 / 있는 것엔 ☁ 표시
+    const here = new Set(out.map(x => x.s.ed + ":" + x.id));
+    const inAcct = new Set();
+    remote.forEach(r => {
+      const s = SRC.find(x => x.app === r.app);
+      if (!s) return;
+      inAcct.add(s.ed + ":" + r.cid);
+      if (here.has(s.ed + ":" + r.cid)) return;
+      const x = item(s, r.cid, Object.assign({}, r.c, { updatedAt: r.at || r.u }));
+      x.remote = true;
+      out.push(x);
+    });
+    out.forEach(x => { x.cloud = !x.remote && inAcct.has(x.s.ed + ":" + x.id); });
     return out.sort((a, b) => b.at - a.at);
   }
-  function card(x) {
-    const a = document.createElement("a");
-    a.className = "card";
-    a.href = x.s.page + "#open." + encodeURIComponent(x.id);
+  const okImg = v => /^data:image\/(png|jpe?g|webp|gif);base64,/.test(v);
+  function picOf(x) {
     const pic = document.createElement("div");
     pic.className = "pic";
-    if (/^data:image\/(png|jpe?g|webp|gif);base64,/.test(x.img)) { const im = document.createElement("img"); im.src = x.img; im.alt = ""; im.loading = "lazy"; pic.appendChild(im); }
-    else pic.textContent = (x.name || "?").slice(0, 1);
+    const put = v => { if (okImg(v)) { const im = document.createElement("img"); im.src = v; im.alt = ""; im.loading = "lazy"; pic.replaceChildren(im); } };
+    pic.textContent = (x.name || "?").slice(0, 1);
+    if (x.remote) {
+      // 계정에만 있는 캐릭터 이미지는 따로 받아 옴
+      if (remoteImg.has(x.id)) put(remoteImg.get(x.id) || "");
+      else { remoteImg.set(x.id, null); LIVE.backupImg(x.id).then(v => { remoteImg.set(x.id, v); if (v) paint(); }, () => {}); }
+    } else put(x.img);
+    return pic;
+  }
+  function card(x) {
+    const box = document.createElement("div");
+    box.className = "card" + (x.remote ? " remote" : "");
+    const a = document.createElement("a");
+    a.className = "open";
+    a.href = x.s.page + (x.remote ? "#restore." : "#open.") + encodeURIComponent(x.id);
     const info = document.createElement("div");
     info.className = "info";
     const top = document.createElement("div");
     top.className = "top";
     top.append(Object.assign(document.createElement("span"), { className: "name", textContent: x.name || "이름 없음" }), Object.assign(document.createElement("span"), { className: "ed e" + x.s.ed, textContent: x.s.ed + "판" }));
+    if (x.cloud) top.appendChild(Object.assign(document.createElement("span"), { className: "cloud", textContent: "☁", title: "계정에 백업됨" }));
+    if (x.remote) top.appendChild(Object.assign(document.createElement("span"), { className: "rbadge", textContent: "☁ 계정에만 있음" }));
     const meta = [x.job || "직업 미정", x.age ? (/^\d+$/.test(x.age) ? x.age + "세" : x.age) : ""].filter(Boolean).join(" · ");
     const sc = document.createElement("div");
     sc.className = "scen";
     if (x.scen.length) x.scen.forEach(t => sc.appendChild(Object.assign(document.createElement("span"), { textContent: t, title: t })));
     else sc.appendChild(Object.assign(document.createElement("span"), { className: "none", textContent: "다녀온 시나리오 없음" }));
     info.append(top, Object.assign(document.createElement("div"), { className: "meta", textContent: meta }), sc);
-    a.setAttribute("aria-label", (x.name || "이름 없음") + " · " + x.s.ed + "판 · " + meta + (x.scen.length ? " · 다녀온 시나리오 " + x.scen.join(", ") : ""));
-    a.append(pic, info);
-    return a;
+    a.setAttribute("aria-label", (x.name || "이름 없음") + " · " + x.s.ed + "판 · " + meta + (x.remote ? " · 계정에만 있음(누르면 이 기기로 불러와요)" : "") + (x.scen.length ? " · 다녀온 시나리오 " + x.scen.join(", ") : ""));
+    a.append(picOf(x), info);
+    const del = Object.assign(document.createElement("button"), { type: "button", className: "del", textContent: "×" });
+    del.setAttribute("aria-label", (x.name || "이름 없음") + (x.remote ? " 계정 백업 삭제" : " 삭제"));
+    del.title = x.remote ? "계정 백업 삭제" : "삭제";
+    del.addEventListener("click", () => askDelete(x));
+    box.append(a, del);
+    return box;
   }
   function paint() {
     const all = load();
@@ -145,7 +502,91 @@ a.card:hover, a.card:focus-visible { border-color: var(--accent); outline: none;
     const empty = $("empty");
     empty.hidden = list.length > 0;
     empty.textContent = all.length ? "찾는 캐릭터가 없어요." : "아직 캐릭터가 없어요. 위의 「6판 새 캐릭터」·「7판 새 캐릭터」로 만들어 보세요.";
+    paintAcct(all);
   }
+
+  // ---- 계정(선택 구글 로그인) ----
+  function paintAcct(all) {
+    const bar = $("acct");
+    if (!LIVE) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const btn = (label, fn) => { const b = Object.assign(document.createElement("button"), { type: "button", className: "linkbtn", textContent: label }); b.addEventListener("click", fn); return b; };
+    if (acctLoading) { bar.replaceChildren("계정 확인 중…"); return; }
+    if (!acct || !acct.google) {
+      bar.replaceChildren("다른 기기에서 만든 캐릭터도 보려면 ", btn("구글로 로그인", login), Object.assign(document.createElement("span"), { textContent: " (선택 — 로그인하면 이 기기 캐릭터가 계정에 백업돼요)" }));
+      return;
+    }
+    const only = all.filter(x => x.remote).length;
+    bar.replaceChildren("☁ ", Object.assign(document.createElement("b"), { textContent: acct.name || acct.email || "내 계정" }), " 계정 · 백업 " + remote.length + "개" + (only ? " (이 기기에 없는 것 " + only + "개 — 누르면 불러와요)" : "") + " · ", btn("로그아웃", logout));
+  }
+  function login() {
+    // 팝업이 막히지 않게 클릭에서 바로 부름
+    LIVE.googleLogin().then(r => { if (r.switched) location.reload(); else refresh(); }, e => { $("acct").replaceChildren("로그인하지 못했어요 — " + LIVE.why(e)); setTimeout(paint, 4000); });
+  }
+  function logout() {
+    if (!confirm("로그아웃할까요? 이 브라우저의 캐릭터는 그대로 남고 계정 백업만 멈춰요.")) return;
+    LIVE.logout().then(() => location.reload(), () => {});
+  }
+  // 로그인 상태면: 이 기기 캐릭터를 계정에 백업하고, 계정 백업 목록을 불러옴
+  let backingUp = null;
+  function refresh() {
+    if (!LIVE || !acct || !acct.google) { remote = []; acctLoading = false; paint(); return; }
+    const jobs = [];
+    SRC.forEach(s => { const b = readBook(s); if (b) Object.keys(b.chars).forEach(id => { const c = b.chars[id]; if (c && typeof c === "object" && c.id) jobs.push(LIVE.backupChar(s.app, c).catch(() => false)); }); });
+    backingUp = Promise.all(jobs).then(() => LIVE.listBackups()).then(list => { remote = list; acctLoading = false; paint(); }, () => { remote = []; acctLoading = false; paint(); });
+  }
+  if (LIVE) LIVE.onAccount(a => { const was = acct && acct.google ? acct.uid : null; acct = a; acctLoading = false; if ((a && a.google ? a.uid : null) !== was || !a || !a.google) refresh(); else paint(); });
+
+  // ---- 삭제 (확인 창) ----
+  let delAnswer = null;
+  function ask(title, body, withAcct) {
+    const d = $("delDlg");
+    $("delTitle").textContent = title;
+    $("delBody").textContent = body;
+    $("delAcctRow").hidden = !withAcct;
+    $("delAcct").checked = false;
+    return new Promise(res => { delAnswer = v => { delAnswer = null; if (d.open) d.close(); res(v); }; d.showModal(); $("delNo").focus(); });
+  }
+  $("delYes").addEventListener("click", () => delAnswer && delAnswer({ ok: true, acct: $("delAcct").checked }));
+  $("delNo").addEventListener("click", () => delAnswer && delAnswer(null));
+  $("delDlg").addEventListener("cancel", e => { e.preventDefault(); if (delAnswer) delAnswer(null); });
+  $("delDlg").addEventListener("close", () => delAnswer && delAnswer(null));
+  async function askDelete(x) {
+    const name = "「" + (x.name || "이름 없음") + "」(" + x.s.ed + "판)";
+    if (x.remote) {
+      const r = await ask(name + " 계정 백업을 정말로 삭제하겠습니까?", "계정에서 지우고 되돌릴 수 없어요. (이 기기엔 없는 캐릭터라 지우면 남는 곳이 없어요.)", false);
+      if (!r) return;
+      LIVE.dropBackup(x.id).then(() => { remote = remote.filter(y => y.cid !== x.id); paint(); }, () => alert("계정에서 지우지 못했어요. 인터넷 연결을 확인해 주세요."));
+      return;
+    }
+    const r = await ask(name + "을(를) 정말로 삭제하겠습니까?", "이 브라우저에서 지워지고 되돌릴 수 없어요. 필요하면 먼저 시트에서 「파일로 저장」으로 백업해 두세요." + (x.cloud ? " 계정 백업은 남겨 두면 「☁ 계정에만 있음」으로 보여요." : ""), x.cloud);
+    if (!r) return;
+    removeLocal(x);
+    if (r.acct && LIVE) LIVE.dropBackup(x.id).then(() => { remote = remote.filter(y => !(y.cid === x.id && y.app === x.s.app)); paint(); }, () => {});
+    paint();
+  }
+  // 시트 저장소에서 빼기 + 다른 탭에 열린 시트도 빼도록 알림(<저장소>:del) + 키퍼 보드 연동 중이었으면 보드에서도 빼기
+  function removeLocal(x) {
+    const b = readBook(x.s);
+    if (!b) return;
+    delete b.chars[x.id];
+    b.order = (Array.isArray(b.order) ? b.order : []).filter(id => id !== x.id);
+    if (b.current === x.id) b.current = b.order[b.order.length - 1] || null;
+    try { localStorage.setItem(x.s.key, JSON.stringify(b)); } catch (e) {}
+    try {
+      const d = JSON.parse(localStorage.getItem(x.s.key + ":del") || "[]");
+      localStorage.setItem(x.s.key + ":del", JSON.stringify((Array.isArray(d) ? d : []).concat({ id: x.id, at: Date.now() }).slice(-50)));
+    } catch (e) {}
+    try {
+      const lm = JSON.parse(localStorage.getItem(x.s.key + ":live") || "{}");
+      if (lm && lm[x.id]) {
+        if (LIVE) LIVE.dropMine(lm[x.id].t, x.id).catch(() => {});
+        delete lm[x.id];
+        localStorage.setItem(x.s.key + ":live", JSON.stringify(lm));
+      }
+    } catch (e) {}
+  }
+
   $("seg").addEventListener("click", e => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -154,9 +595,14 @@ a.card:hover, a.card:focus-visible { border-color: var(--accent); outline: none;
     paint();
   });
   $("q").addEventListener("input", () => { q = $("q").value; paint(); });
-  // 다른 탭에서 시트를 고치면 바로 갱신
-  window.addEventListener("storage", ev => { if (!ev.key || SRC.some(s => s.key === ev.key)) paint(); });
-  window.addEventListener("pageshow", e => { if (e.persisted) paint(); }); // 뒤로 가기로 돌아왔을 때
+  // 다른 탭에서 시트를 고치면 바로 갱신(로그인했으면 백업도)
+  let refreshTimer = null;
+  window.addEventListener("storage", ev => {
+    if (ev.key && !SRC.some(s => s.key === ev.key)) return;
+    paint();
+    if (acct && acct.google) { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 2000); }
+  });
+  window.addEventListener("pageshow", e => { if (e.persisted) { paint(); if (acct && acct.google) refresh(); } }); // 뒤로 가기로 돌아왔을 때
   paint();
 })();
 </script>

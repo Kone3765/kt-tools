@@ -5092,7 +5092,7 @@ window.CocLive = (() => {
   }
   async function liveRestore(x, overwrite) {
     const name = (x.c.prof && x.c.prof.name) || "이름 없음";
-    $("acDlg").close();
+    if ($("acDlg") && $("acDlg").open) $("acDlg").close();
     if (overwrite && !(await askConfirm("「" + name + "」을(를) 계정 것으로 바꿀까요?", "이 기기의 시트를 계정에 백업된 내용(" + fmtTime(x.at || x.u) + ")으로 바꿔요. 되돌릴 수 없어요 — 필요하면 먼저 「파일로 저장」 하세요.", "바꾸기", true))) { openAcctDlg(); return; }
     let img = "";
     try { img = await LIVE.backupImg(x.cid); } catch (e) {}
@@ -5107,21 +5107,41 @@ window.CocLive = (() => {
   }
   async function liveDropBackup(x) {
     const name = (x.c.prof && x.c.prof.name) || "이름 없음";
-    $("acDlg").close();
+    if ($("acDlg") && $("acDlg").open) $("acDlg").close();
     if (!(await askConfirm("「" + name + "」 백업을 계정에서 지울까요?", "계정 백업만 지워요(되돌릴 수 없어요). 이 기기에 있는 시트면 그대로 남고, 다음에 고칠 때 다시 백업돼요.", "지우기", true))) { openAcctDlg(); return; }
     LIVE.dropBackup(x.cid).then(() => { setStatus("「" + name + "」 백업을 계정에서 지웠어요."); openAcctDlg(); }, e => setStatus("지우지 못했어요 — " + LIVE.why(e), true));
   }
 
+  // 「내 캐릭터」 목록에서 지운 캐릭터: 이 탭이 들고 있는 옛 book에서도 빼야 나중 저장 때 되살아나지 않음(<저장소>:del 알림)
+  window.addEventListener("storage", ev => {
+    if (ev.key !== STORE + ":del" || viewMode) return;
+    let list = [];
+    try { list = JSON.parse(ev.newValue || "[]"); } catch (e) {}
+    const gone = (Array.isArray(list) ? list : []).map(d => d && d.id).filter(id => id && book.chars[id]);
+    if (!gone.length) return;
+    gone.forEach(id => { delete book.chars[id]; book.order = book.order.filter(x => x !== id); delete liveMap[id]; delete liveSent[id]; liveStopGrow(id); });
+    if (C && !book.chars[C.id]) { if (book.order.length) openChar(book.order[book.order.length - 1]); else addChar(blankChar("each")); }
+    else saveNow();
+    paintCharList();
+    setStatus("「내 캐릭터」 목록에서 지운 캐릭터를 이 탭에서도 뺐어요.");
+  });
   // 메이킹 링크 페이지(다른 탭)에서 새 탁을 만들면 열려 있는 보드에도 바로 탭이 생김(로그인했으면 계정 탁 목록에도)
   window.addEventListener("storage", ev => { if (ev.key === LIVE_TABLES_KEY && LIVE) { loadLiveTables(); liveSyncTables(); if (boardOpen) { liveWatchAll(); paintBoard(); } } });
   // 시작할 때: 연동 중인 시트가 있으면 연결하고 한 번 보냄(꺼져 있는 동안 고친 것까지)
-  // 「내 캐릭터」 목록(웹판 index.html)에서 왔을 때: #open.<캐릭터 id> → 그 시트 열기, #new → 새 시트
+  // 「내 캐릭터」 목록(웹판 index.html)에서 왔을 때: #open.<캐릭터 id> → 그 시트 열기, #new → 새 시트,
+  // #restore.<캐릭터 id> → 계정에만 있는 캐릭터를 이 기기로 불러와서 열기(계정 상태를 알게 되면 onAccount에서)
+  var liveRestorePending = "";
   function liveOpenHash() {
     const clear = () => { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} };
-    const m = location.hash.match(/^#open\.([A-Za-z0-9_-]{1,40})$/);
+    const m = location.hash.match(/^#open\.([A-Za-z0-9_-]{1,40})$/), r = location.hash.match(/^#restore\.([A-Za-z0-9_-]{1,40})$/);
     if (m) {
       if (book.chars[m[1]]) openChar(m[1]); else setStatus("그 캐릭터를 이 브라우저에서 못 찾았어요.", true);
       clear();
+    } else if (r) {
+      clear();
+      if (book.chars[r[1]]) openChar(r[1]);
+      else if (!LIVE) setStatus("계정에서 불러오기는 웹판에서만 돼요.", true);
+      else { liveRestorePending = r[1]; setStatus("계정에서 캐릭터를 불러오는 중…"); }
     } else if (location.hash === "#new") {
       addChar(blankChar("each"));
       setStatus("새 캐릭터 시트를 만들었어요. 위의 탭에서 개별 굴리기·일괄 굴리기를 고를 수 있어요.");
@@ -5155,6 +5175,15 @@ window.CocLive = (() => {
       const was = !!(liveAcct && liveAcct.google);
       liveAcct = a;
       paintAcct();
+      if (liveRestorePending) {
+        const cid = liveRestorePending;
+        liveRestorePending = "";
+        if (!a || !a.google) setStatus("구글 로그인이 안 돼 있어서 계정에서 불러오지 못했어요. 위쪽 「구글로 로그인」 뒤 「☁」에서 불러오세요.", true);
+        else LIVE.listBackups().then(list => {
+          const x = list.find(y => y.cid === cid && y.app === SHARE_APP);
+          if (x) liveRestore(x, false); else setStatus("계정에서 그 캐릭터를 못 찾았어요(지워졌을 수 있어요).", true);
+        }, e => setStatus("계정에서 불러오지 못했어요 — " + LIVE.why(e), true));
+      }
       if (a && a.google && !was) {
         if (C && book.chars[C.id]) liveSeen[C.id] = liveSnap(C);
         liveBackupAll();
