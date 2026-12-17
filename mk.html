@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+</head>
+<body>
+<title>캐릭터 메이킹 링크</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+/* 캐릭터 시트와 같은 팔레트: 초록 = 개별 굴리기, 보라(data-mode="a") = 일괄 굴리기. 한 열 흐름: 판 → 방식 → 하우스룰 → 보낼 것 → 추천 기능 */
+:root {
+  --bg: #E8EDEA; --surface: #F8FAF8; --surface-2: #EEF3F0; --ink: #16201D; --muted: #59675F;
+  --line: #C8D2CC; --accent: #1C625C; --accent-ink: #FFFFFF; --accent-soft: #D5E7E1;
+  --green: #1C625C; --purple: #5A3E96; --neg: #A33A2E; --grow: #A0601A; --grow-soft: #F6EBDD;
+  --font-display: "Hahmlet", "IBM Plex Sans KR", serif; --font-body: "IBM Plex Sans KR", "Pretendard", system-ui, sans-serif; --font-num: "IBM Plex Mono", ui-monospace, monospace;
+}
+:root[data-mode="a"] {
+  --bg: #ECE6F6; --surface: #FBF9FE; --surface-2: #F2EDF9; --ink: #1E1729; --muted: #645A74;
+  --line: #D4CBE4; --accent: #5A3E96; --accent-ink: #FFFFFF; --accent-soft: #E4DAF4;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0D1413; --surface: #141D1B; --surface-2: #1A2422; --ink: #E1EAE6; --muted: #8FA099;
+    --line: #2A3733; --accent: #5BB3A7; --accent-ink: #05201C; --accent-soft: #19332F; --green: #5BB3A7; --purple: #B49BE6; --neg: #E08A7E; --grow: #E0A867; --grow-soft: #2E2416; color-scheme: dark;
+  }
+  :root:not([data-theme="light"])[data-mode="a"] {
+    --bg: #120E1B; --surface: #1A1526; --surface-2: #221B30; --ink: #E8E2F2; --muted: #9F94B3;
+    --line: #342B47; --accent: #B49BE6; --accent-ink: #1B1030; --accent-soft: #2C2242;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0D1413; --surface: #141D1B; --surface-2: #1A2422; --ink: #E1EAE6; --muted: #8FA099;
+  --line: #2A3733; --accent: #5BB3A7; --accent-ink: #05201C; --accent-soft: #19332F; --green: #5BB3A7; --purple: #B49BE6; --neg: #E08A7E; --grow: #E0A867; --grow-soft: #2E2416; color-scheme: dark;
+}
+:root[data-theme="dark"][data-mode="a"] {
+  --bg: #120E1B; --surface: #1A1526; --surface-2: #221B30; --ink: #E8E2F2; --muted: #9F94B3;
+  --line: #342B47; --accent: #B49BE6; --accent-ink: #1B1030; --accent-soft: #2C2242;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; margin: 0; }
+.wrap { max-width: 900px; margin: 0 auto; padding-block: 24px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 16px; }
+.eyebrow { font-size: 12px; letter-spacing: .08em; color: var(--muted); }
+h1 { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: clamp(24px, 4vw, 32px); line-height: 1.25; text-wrap: balance; }
+.lead { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+.card h2 { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.card h2 small { font-weight: 400; color: var(--muted); font-size: 13px; }
+.step { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-family: var(--font-num); font-size: 12px; font-weight: 600; }
+.seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.seg button { border: 1.5px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 8px; padding: 10px 12px; text-align: left; cursor: pointer; font: inherit; display: grid; gap: 2px; min-width: 0; }
+.seg button b { font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.seg button span { font-size: 12.5px; color: var(--muted); }
+.seg button[aria-pressed="true"] { border-color: var(--accent); background: var(--surface); box-shadow: inset 0 0 0 1px var(--accent); }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.dot.g { background: var(--green); } .dot.p { background: var(--purple); }
+.field { display: grid; gap: 4px; }
+.field label, .lbl { font-size: 12.5px; color: var(--muted); }
+.fi, .sel { font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--ink); width: 100%; }
+.sel { width: auto; max-width: 100%; }
+.fi:focus, .sel:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fi.num { width: 5.5em; font-family: var(--font-num); text-align: right; }
+.hrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.hrow label.chk { display: inline-flex; align-items: center; gap: 7px; font-size: 14.5px; cursor: pointer; }
+.hrow input[type=checkbox] { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; }
+.out { border-color: var(--accent); }
+.link { font-family: var(--font-num); font-size: 13px; word-break: break-all; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; user-select: all; }
+.len { font-family: var(--font-num); font-size: 12px; color: var(--muted); }
+.len.over { color: var(--neg); font-weight: 600; }
+.msg { white-space: pre-wrap; font-size: 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { font: inherit; font-size: 14px; font-weight: 600; height: 38px; padding: 0 14px; border-radius: 7px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.small { height: 30px; font-size: 13px; padding: 0 10px; font-weight: 500; }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status { min-height: 1.4em; font-size: 13.5px; color: var(--accent); margin: 0; }
+.status.warn { color: var(--neg); }
+.cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+.cat { min-width: 0; }
+.cat h3 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.cat label.sk { display: flex; align-items: center; gap: 7px; padding: 4px 2px; font-size: 14px; cursor: pointer; border-radius: 4px; }
+.cat label.sk:hover { background: var(--surface-2); }
+.cat input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.cat label.sk.on { font-weight: 600; color: var(--accent); }
+.spec { margin: 0 0 6px 25px; display: grid; gap: 5px; }
+.spec .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--grow); background: var(--grow-soft); border-radius: 999px; padding: 2px 4px 2px 10px; }
+.chip button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 5px; border-radius: 999px; }
+.chip button:hover { background: var(--surface); }
+.spec .add { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.spec .sel, .spec .fi { font-size: 13px; padding: 4px 6px; height: 30px; }
+.spec .fi { width: 9em; }
+.picked { font-size: 13px; color: var(--muted); }
+.picked b { color: var(--accent); }
+.hint { font-size: 13px; color: var(--muted); margin: 0; }
+.hint b { color: var(--ink); font-weight: 600; }
+textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px; }
+.livebox { display: grid; gap: 8px; border: 1.5px solid var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; }
+.livebox .lt { color: var(--accent); font-size: 15px; }
+.lst { font-size: 13.5px; font-weight: 600; color: var(--accent); }
+.lst.bad { color: var(--neg); }
+[hidden] { display: none !important; }
+@media (max-width: 520px) {
+  .seg { grid-template-columns: minmax(0, 1fr); }
+  .btn { height: 40px; }
+}
+@media (prefers-reduced-motion: no-preference) { .seg button, .btn { transition: background .12s, border-color .12s; } }
+</style>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">크툴루의 부름 · 키퍼용</div>
+    <h1>캐릭터 메이킹 링크</h1>
+    <p class="lead">판과 굴리기 방식을 고르면 플레이어용 링크가 나와요. 플레이어가 링크를 열면 그 방식의 새 시트가 바로 만들어지고, 추천 기능엔 ★가, 하우스룰은 시트 맨 위에 메모로 붙어요.</p>
+  </header>
+
+  <section class="card" aria-labelledby="h-ed">
+    <h2 id="h-ed"><span class="step">1</span>판</h2>
+    <div class="seg" id="edSeg" role="group" aria-label="판 고르기">
+      <button type="button" data-ed="6" aria-pressed="true"><b>6판</b><span>크툴루의 부름 6판 시트 · 기능 60개</span></button>
+      <button type="button" data-ed="7" aria-pressed="false"><b>7판</b><span>크툴루의 부름 7판 시트 · 기능 48개</span></button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-mode">
+    <h2 id="h-mode"><span class="step">2</span>굴리기 방식</h2>
+    <div class="seg" id="modeSeg" role="group" aria-label="굴리기 방식 고르기">
+      <button type="button" data-mode="a" aria-pressed="true"><b><i class="dot p"></i>일괄 굴리기</b><span>한꺼번에만 굴림 · 몇 회째 채택인지 기록 (보라 시트)</span></button>
+      <button type="button" data-mode="e" aria-pressed="false"><b><i class="dot g"></i>개별 굴리기</b><span>하나씩 굴리거나 직접 입력 (초록 시트)</span></button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-house">
+    <h2 id="h-house"><span class="step">3</span>하우스룰 <small>(선택 — 플레이어 시트 맨 위에 「키퍼 하우스룰」로 보여요)</small></h2>
+    <div class="hrow">
+      <label class="lbl" for="maxRoll">특성치 굴림 최대</label>
+      <input class="fi num" id="maxRoll" type="number" inputmode="numeric" min="0" max="99" placeholder="제한 없음">
+      <span class="hint">회 — 일괄 굴리기에서 넘기면 「더 굴릴까요?」 확인 창이 떠요(굴린 횟수는 그대로 남아요)</span>
+    </div>
+    <div class="hrow" id="row7"><label class="chk"><input type="checkbox" id="noAge"> 나이 보정 없음 <span class="hint">(나이를 적어도 특성치를 깎거나 교육 향상 판정을 하지 않아요)</span></label></div>
+    <div class="hrow" id="row6"><label class="lbl" for="jobf">직업 기능 포인트</label><select class="sel" id="jobf"></select></div>
+    <div class="field"><label for="memo">그 밖의 하우스룰·메모 <small>(메시지에만 들어가요 — 링크엔 글자를 못 담아요)</small></label><input class="fi" id="memo" autocomplete="off" placeholder="예: 크툴루 신화 기능 투자 금지"></div>
+  </section>
+
+  <section class="card out" aria-labelledby="h-out">
+    <h2 id="h-out"><span class="step">4</span>플레이어에게 보낼 것</h2>
+    <div class="field"><label for="title">시나리오 이름 <small id="titleNote">(메시지에만 들어가요)</small></label><input class="fi" id="title" autocomplete="off" placeholder="예: 밤새도록 고스트라이트"></div>
+    <div class="livebox" id="liveBox" hidden>
+      <div class="hrow"><b class="lt">실시간 키퍼 보드</b><span class="lst" id="liveSt" role="status" aria-live="polite"></span></div>
+      <p class="hint">이 링크로 만든 플레이어 시트는 모두 이 탁의 키퍼 보드에 실시간으로 모여요(플레이어가 고치면 바로 바뀜). 세션이 바뀌면 「새 탁 만들기」를 누르세요 — 이전 탁 보드는 그대로 남아요.</p>
+      <div class="actions">
+        <a class="btn primary" id="liveOpen" href="#" target="_blank" rel="noopener">키퍼 보드 열기</a>
+        <button type="button" class="btn" id="liveCopy">키퍼 보드 링크 복사</button>
+        <button type="button" class="btn" id="liveNew">새 탁 만들기</button>
+      </div>
+      <p class="hint">키퍼 보드 링크는 <b>키퍼만</b> 쓰세요 — 이 링크가 있으면 탁의 플레이어 시트를 전부 볼 수 있어요. 다른 기기에서 보드를 열 때 쓰면 돼요.</p>
+    </div>
+    <div class="field"><label>링크 <span class="len" id="len"></span></label><div class="link" id="link"></div></div>
+    <div class="field"><label>디스코드에 붙여 넣을 메시지</label><div class="msg" id="msg"></div></div>
+    <div class="actions">
+      <button type="button" class="btn primary" id="copyMsg">메시지 복사</button>
+      <button type="button" class="btn" id="copyLink">링크만 복사</button>
+      <a class="btn" id="openLink" href="#" target="_blank" rel="noopener">시트 열어 보기</a>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <textarea class="fallback" id="fallback" readonly hidden aria-label="복사할 내용"></textarea>
+    <p class="hint">플레이어가 같은 링크를 두 번 열어도 시트가 둘 생기진 않고 처음 만든 시트가 다시 열려요.<span id="hint128"> claude.ai는 링크의 <b>#</b> 뒤를 <b>128자</b>까지만 시트에 넘겨 줘서, 넘으면 빨갛게 알려 줘요(직접 입력한 전문 분야가 길면 늘어나요).</span></p>
+  </section>
+
+  <section class="card" aria-labelledby="h-rec">
+    <h2 id="h-rec"><span class="step">5</span>추천 기능 <small>(선택 — 전문 분야가 있는 기능은 아래 칸에서 「예술/공예(문학)」처럼 콕 집을 수 있어요)</small></h2>
+    <div class="picked" id="picked"></div>
+    <div class="cats" id="cats"></div>
+    <div class="actions"><button type="button" class="btn small" id="clearPick">추천 모두 지우기</button></div>
+  </section>
+</div>
+<script>
+// ===== 실시간 키퍼 보드 (Firebase Realtime Database) =====
+// 웹판(GitHub Pages)에만 들어감. claude.ai 아티팩트·로컬 파일엔 이 스크립트가 없어 window.CocLive가 없음 → 연동 기능이 숨음.
+// 데이터 구조(규칙은 database.rules.json):
+//   tk/<탁>          = 키퍼 키 (아무도 못 읽음, 처음 한 번만 씀)
+//   kp/<탁>/<uid>    = 키퍼 키 (키가 맞아야 써짐 → 이 uid는 그 탁 전체를 읽을 수 있음)
+//   c/<탁>/<uid>/<캐릭터 id> = { d: JSON 글자, img: 이미지 data URL, u: 시트 수정 시각, at: 서버 시각 }  (플레이어는 자기 uid 칸만)
+//   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
+// 로그인은 익명(브라우저마다 uid 하나, 사이트 데이터를 지우면 새 uid)
+window.CocLive = (() => {
+  "use strict";
+  const CFG = {"apiKey": "AIzaSyDtamtIOeZZZF2nckOug38eikuxvnh7gWI", "authDomain": "coc-character-sheet-5d8f9.firebaseapp.com", "databaseURL": "https://coc-character-sheet-5d8f9-default-rtdb.asia-southeast1.firebasedatabase.app", "projectId": "coc-character-sheet-5d8f9", "appId": "1:429330198672:web:d56093219070779f50a815"};
+  const SDK = "https://www.gstatic.com/firebasejs/13.5.1/firebase-";
+  let boot = null;
+  function init() {
+    if (!boot) {
+      boot = (async () => {
+        const [F, A, D] = await Promise.all(["app", "auth", "database"].map(m => import(SDK + m + ".js")));
+        const app = F.initializeApp(CFG);
+        const auth = A.getAuth(app);
+        await auth.authStateReady();
+        if (!auth.currentUser) await A.signInAnonymously(auth);
+        return { D, db: D.getDatabase(app), uid: auth.currentUser.uid };
+      })();
+      boot.catch(() => { boot = null; }); // 실패하면 다음 호출 때 다시 시도
+    }
+    return boot;
+  }
+  const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => ABC[b & 63]).join("");
+  const T_RE = /^[A-Za-z0-9_-]{8,24}$/, K_RE = /^[A-Za-z0-9_-]{16,40}$/;
+  const why = e => {
+    const s = String((e && (e.code || e.message)) || e || "");
+    if (/TABLE_CLOSED/.test(s)) return "키퍼가 이 탁을 잠갔어요 — 이제 고친 내용은 이 탁으로 안 가요. 다른 키퍼 탁에 데려가려면 그 메이킹 링크를 「받은 링크 열기」에 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요";
+    if (/permission|PERMISSION_DENIED/i.test(s)) return "권한이 없어요(탁이 없거나 키가 틀렸어요)";
+    if (/network|offline|unavailable|Failed to fetch/i.test(s)) return "인터넷 연결을 확인해 주세요";
+    if (/admin-restricted|operation-not-allowed/i.test(s)) return "Firebase에서 익명 로그인이 꺼져 있어요";
+    return "연결하지 못했어요 (" + s.slice(0, 80) + ")";
+  };
+
+  // 탁 만들기: 탁 코드 + 키퍼 키를 새로 뽑아 서버에 등록하고, 이 브라우저를 그 탁 키퍼로 올림
+  async function createTable() {
+    const { D, db, uid } = await init();
+    const t = rid(12), k = rid(22);
+    await D.set(D.ref(db, "tk/" + t), k);
+    await D.set(D.ref(db, "kp/" + t + "/" + uid), k);
+    return { t, k };
+  }
+  // 키퍼 링크로 들어온 브라우저를 그 탁 키퍼로 올림(이미 올라 있어도 같은 값을 다시 씀)
+  async function joinKeeper(t, k) {
+    if (!T_RE.test(t) || !K_RE.test(k)) throw new Error("PERMISSION_DENIED");
+    const { D, db, uid } = await init();
+    await D.set(D.ref(db, "kp/" + t + "/" + uid), k);
+  }
+
+  // 플레이어 시트 올리기: 바뀐 게 없으면 안 보냄, 이미지는 바뀔 때만.
+  // u = 시트의 마지막 수정 시각(updatedAt). 서버에 더 새 u가 있으면(같은 브라우저의 다른 탭에서 고침) 안 덮어씀 — 규칙도 더 옛 u는 거절
+  const last = new Map(), known = new Map();
+  const strip = (k, v) => (k === "_row" ? undefined : v);
+  async function pushChar(t, app, c) {
+    if (!T_RE.test(t) || !c || !c.id) return false;
+    const img = (c.prof && c.prof.img) || "";
+    const d = JSON.stringify({ app, v: 1, c: Object.assign({}, c, { prof: Object.assign({}, c.prof, { img: "" }) }) }, strip);
+    const key = t + "/" + c.id, prev = last.get(key) || {};
+    if (prev.d === d && prev.img === img) return false;
+    last.set(key, { d, img });
+    try {
+      const { D, db, uid } = await init();
+      const ref = D.ref(db, "c/" + t + "/" + uid + "/" + c.id);
+      const u = Number(c.updatedAt) || 0;
+      if (!known.has(key)) known.set(key, Number((await D.get(D.child(ref, "u"))).val()) || 0);
+      if (known.get(key) > u) return "stale";
+      const upd = { d, u, at: D.serverTimestamp() };
+      if (prev.img !== img) upd.img = img;
+      await D.update(ref, upd);
+      known.set(key, u);
+      return true;
+    } catch (e) {
+      last.delete(key);
+      // 거절됐으면 키퍼가 탁을 닫았는지 확인(x/<탁>은 로그인한 누구나 읽을 수 있음)
+      if (/permission/i.test(String(e && (e.code || e.message)))) {
+        try { const { D, db } = await init(); if ((await D.get(D.ref(db, "x/" + t))).val() === true) throw new Error("TABLE_CLOSED"); }
+        catch (e2) { if (/TABLE_CLOSED/.test(e2.message)) throw e2; }
+      }
+      throw e;
+    }
+  }
+  // 내 시트를 보드에서 빼기(플레이어가 연동을 끊거나 시트를 지울 때)
+  async function dropMine(t, cid) {
+    if (!T_RE.test(t)) return;
+    const { D, db, uid } = await init();
+    last.delete(t + "/" + cid);
+    known.delete(t + "/" + cid);
+    await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
+  }
+  // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
+  async function dropChar(t, uid, cid) {
+    const { D, db } = await init();
+    await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
+  }
+  // 탁 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
+  async function lockTable(t, on) {
+    const { D, db } = await init();
+    if (on) await D.set(D.ref(db, "x/" + t), true);
+    else await D.remove(D.ref(db, "x/" + t));
+  }
+  // 서버에서 지우기: 먼저 잠가서(다시 올라오지 않게) 올라온 시트를 전부 지움
+  async function dropTable(t) {
+    const { D, db } = await init();
+    await D.set(D.ref(db, "x/" + t), true);
+    const snap = await D.get(D.ref(db, "c/" + t));
+    const upd = {};
+    snap.forEach(u => { upd[u.key] = null; });
+    if (Object.keys(upd).length) await D.update(D.ref(db, "c/" + t), upd);
+  }
+  async function isClosed(t) {
+    const { D, db } = await init();
+    return (await D.get(D.ref(db, "x/" + t))).val() === true;
+  }
+
+  // 키퍼: 탁 지켜보기. cb(목록) — 목록은 [{uid, cid, at, u, app, c}], onLock(잠겼는지)
+  function watchTable(t, k, cb, onErr, onLock) {
+    let off = null, offLock = null, dead = false;
+    joinKeeper(t, k).then(() => init()).then(({ D, db }) => {
+      if (dead) return;
+      if (onLock) offLock = D.onValue(D.ref(db, "x/" + t), s => onLock(s.val() === true), () => {});
+      off = D.onValue(D.ref(db, "c/" + t), snap => {
+        const out = [];
+        snap.forEach(u => {
+          u.forEach(ch => {
+            const v = ch.val() || {};
+            let o = null;
+            try { o = JSON.parse(v.d); } catch (e) {}
+            if (o && o.c && typeof o.c === "object") {
+              if (v.img) o.c.prof = Object.assign({}, o.c.prof, { img: v.img });
+              out.push({ uid: u.key, cid: ch.key, at: Number(v.at) || 0, u: Number(v.u) || 0, app: o.app || "", c: o.c });
+            }
+          });
+        });
+        cb(out);
+      }, e => onErr && onErr(why(e)));
+    }, e => onErr && onErr(why(e)));
+    return () => { dead = true; if (off) off(); if (offLock) offLock(); };
+  }
+  // 서버와 연결돼 있는지
+  function onConn(cb) {
+    init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
+  }
+  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, onConn, why, T_RE, K_RE };
+})();
+</script>
+<script>
+(() => {
+  "use strict";
+  const MK = {"6":{"art":"https://claude.ai/artifact/7XwFxuyW4hmw27y4pN9Ugc","n":60,"labels":["기계수리","도약","변장","수영","승마","운전","전기수리","제작","조종","중장비 조작","항법","고고학","물리학","박물학","법률","생물학","심리학","약학","역사","예술","오컬트","의학","인류학","전자기기","지질학","천문학","컴퓨터 사용","크툴루 신화","화학","회계","말재주","모국어","외국어","설득","신용","흥정","관찰력","듣기","사진","숨기","숨기기","열쇠공","오르기","은밀행동","응급처치","자료조사","정신분석","추적","권총","기관단총","기관총","라이플","무술","박치기","발차기","산탄총","잡기","주먹","투척","회피"],"cats":[{"name":"행동 기능","skills":[0,1,2,3,4,5,6,7,8,9,10]},{"name":"지식 기능","skills":[11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29]},{"name":"교섭 기능","skills":[30,31,32,33,34,35]},{"name":"탐색 기능","skills":[36,37,38,39,40,41,42,43,44,45,46,47]},{"name":"전투 기능","skills":[48,49,50,51,52,53,54,55,56,57,58,59]}],"fams":[{"name":"예술","idx":19,"list":[],"multi":true},{"name":"제작","idx":7,"list":[],"multi":true},{"name":"조종","idx":8,"list":[],"multi":true},{"name":"외국어","idx":32,"list":[],"multi":true},{"name":"운전","idx":5,"list":[],"multi":false}],"jobf":["교육×20","교육×10 + 근력×10","교육×10 + 민첩×10","교육×10 + 외모×10","교육×10 + 정신×10"]},"7":{"art":"https://claude.ai/artifact/PGijooZBdEEPSMbmgXabpr","n":48,"labels":["감정","고고학","과학","관찰력","근접전(격투)","기계 수리","도약","듣기","말재주","매혹","법률","변장","사격(권총)","사격(라이플/산탄총)","생존술","설득","손놀림","수영","승마","심리학","언어 (모국어)","언어 (외국어)","역사","열쇠공","예술/공예","오르기","오컬트","위협","은밀행동","응급처치","의료","인류학","자동차 운전","자료 조사","자연","재력","전기 수리","전자기기","정신분석","조종","중장비 조작","추적","컴퓨터 사용","크툴루 신화","투척","항법","회계","회피"],"cats":[{"name":"행동 기능","skills":[5,6,11,14,17,18,32,36,39,40,45]},{"name":"대인 관계 기능","skills":[8,9,15,20,21,27,35]},{"name":"지식 기능","skills":[0,1,2,10,19,22,24,26,30,31,34,37,42,43,46]},{"name":"전투 기능","skills":[4,12,13,44,47]},{"name":"탐색 기능","skills":[3,7,16,23,25,28,29,33,38,41]}],"fams":[{"name":"과학","idx":2,"list":["공학","기상학","동물학","물리학","생물학","수사과학","수학","식물학","암호학","약학","지질학","천문학","화학"],"multi":true},{"name":"근접전","idx":4,"list":["가롯테","격투","도검","도끼","도리깨","동력톱","창","채찍"],"multi":true},{"name":"사격","idx":12,"list":["권총","기관단총","기관총","라이플/산탄총","중화기","화염방사기","활"],"multi":true},{"name":"예술/공예","idx":24,"list":["도색 및 실내 장식","도예","모리스 댄스","목수","무용","미술","사진","서예","연기","오페라 성악","요리","위조","이발","작가","조각","진공관 제작"],"multi":true},{"name":"생존술","idx":14,"list":["사막","바다","극지방"],"multi":true},{"name":"언어 (외국어)","idx":21,"list":[],"multi":true},{"name":"조종","idx":39,"list":["항공기","기구","비행선","민간용 프로펠러기","민간용 제트기","여객기","제트 전투기","헬리콥터","보트"],"multi":true}],"jobf":[]}};
+  // 웹판(GitHub Pages)에선 live.js가 있어 탁 코드가 든 링크(mk2)를 만들고, 시트도 같은 사이트의 웹판(s6.html·s7.html)으로 감
+  const LIVE = window.CocLive || null;
+  const TABLES_KEY = "coc-live-tables-v1"; // 시트의 키퍼 보드와 같이 쓰는 탁 목록
+  const sheetURL = ed => (LIVE ? new URL("s" + ed + ".html", location.href).href : MK[ed].art);
+  const $ = id => document.getElementById(id);
+  const KEY = "coc-mklink-v1";
+  const LIMIT = 128; // claude.ai가 시트 iframe에 넘겨 주는 # 뒤 길이(2026-10 실측: 128 통과, 140 버림)
+  const st = { ed: "6", mode: "a", title: "", memo: "", maxRoll: "", noAge: false, jobf: "", picks: { "6": new Set(), "7": new Set() }, specs: { "6": [], "7": [] }, live: null };
+  try {
+    const s0 = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (s0 && typeof s0 === "object") {
+      if (s0.ed === "6" || s0.ed === "7") st.ed = s0.ed;
+      if (s0.mode === "a" || s0.mode === "e") st.mode = s0.mode;
+      st.title = String(s0.title || ""); st.memo = String(s0.memo || "");
+      st.maxRoll = /^\d{1,2}$/.test(String(s0.maxRoll || "")) ? String(s0.maxRoll) : "";
+      st.noAge = !!s0.noAge; st.jobf = /^\d$/.test(String(s0.jobf || "")) ? String(s0.jobf) : "";
+      if (s0.live && LIVE && LIVE.T_RE.test(s0.live.t) && LIVE.K_RE.test(s0.live.k)) st.live = { t: s0.live.t, k: s0.live.k };
+      ["6", "7"].forEach(e => {
+        (Array.isArray(s0.picks && s0.picks[e]) ? s0.picks[e] : []).forEach(i => { if (Number.isInteger(i) && i >= 0 && i < MK[e].n) st.picks[e].add(i); });
+        (Array.isArray(s0.specs && s0.specs[e]) ? s0.specs[e] : []).forEach(x => { if (x && Number.isInteger(x.fi) && MK[e].fams[x.fi] && typeof x.text === "string" && x.text.trim()) st.specs[e].push({ fi: x.fi, text: x.text.trim().slice(0, 30) }); });
+      });
+    }
+  } catch (e) {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ed: st.ed, mode: st.mode, title: st.title, memo: st.memo, maxRoll: st.maxRoll, noAge: st.noAge, jobf: st.jobf, picks: { "6": [...st.picks["6"]], "7": [...st.picks["7"]] }, specs: st.specs, live: st.live })); } catch (e) {} };
+
+  const b64u = bytes => { let s = ""; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  const live = () => (LIVE && st.live ? st.live : null);
+  const tableTitle = () => st.title.trim().slice(0, 40);
+  // 시트 쪽 openMakeFromHash와 같은 규칙: mk1.<판><방식>.<기능 비트>.<전문 분야>.<하우스룰>
+  // 웹판(탁 있음): mk2.<탁 코드>.<판><방식>.<기능 비트>.<전문 분야>.<하우스룰>.<탁 이름(UTF-8 base64url)>
+  function token() {
+    const E = MK[st.ed], segs = ["", "", ""];
+    if (st.picks[st.ed].size) {
+      const bytes = new Uint8Array(Math.ceil(E.n / 8));
+      st.picks[st.ed].forEach(i => { bytes[i >> 3] |= 1 << (i & 7); });
+      segs[0] = b64u(bytes);
+    }
+    if (st.specs[st.ed].length) {
+      const out = [];
+      st.specs[st.ed].forEach(({ fi, text }) => {
+        const k = E.fams[fi].list.indexOf(text);
+        if (k >= 0 && k < 255) out.push(fi, k);
+        else { const u = new TextEncoder().encode(text).slice(0, 60); out.push(fi, 255, u.length, ...u); }
+      });
+      segs[1] = b64u(Uint8Array.from(out));
+    }
+    const mr = parseInt(st.maxRoll, 10);
+    segs[2] = (mr > 0 ? "r" + Math.min(mr, 99) : "") + (st.ed === "7" && st.noAge ? "n" : "") + (st.ed === "6" && st.jobf !== "" ? "j" + st.jobf : "");
+    const lv = live();
+    if (lv) segs[3] = tableTitle() ? b64u(new TextEncoder().encode(tableTitle())) : "";
+    while (segs.length && !segs[segs.length - 1]) segs.pop();
+    return (lv ? "mk2." + lv.t + "." : "mk1.") + st.ed + st.mode + segs.map(x => "." + x).join("");
+  }
+  // ---- 실시간 키퍼 보드: 탁(세션) 하나 = 탁 코드 + 키퍼 키 ----
+  function loadTables() { try { const x = JSON.parse(localStorage.getItem(TABLES_KEY) || "[]"); return Array.isArray(x) ? x.filter(o => o && typeof o === "object") : []; } catch (e) { return []; } }
+  function putTable(lv) { // 탁 목록에 넣거나 이름 갱신(시트 키퍼 보드가 이 목록으로 탭을 만듦)
+    const list = loadTables(), i = list.findIndex(o => o.t === lv.t);
+    if (i >= 0) { list[i].k = lv.k; list[i].title = tableTitle(); } else list.push({ t: lv.t, k: lv.k, title: tableTitle(), at: Date.now() });
+    try { localStorage.setItem(TABLES_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+  const boardLink = () => { const lv = live(); return lv ? sheetURL(st.ed) + "#board." + lv.t + "." + lv.k + (tableTitle() ? "." + b64u(new TextEncoder().encode(tableTitle())) : "") : ""; };
+  let making = false, liveErr = "";
+  async function newTable() {
+    if (!LIVE || making) return;
+    making = true; liveErr = ""; paintLive();
+    try {
+      st.live = await LIVE.createTable();
+      putTable(st.live);
+      save();
+      setStatus("새 탁을 만들었어요. 이제 링크를 플레이어에게 보내세요.");
+    } catch (e) { liveErr = LIVE.why(e); }
+    making = false;
+    paintOut();
+  }
+  function paintLive() {
+    const box = $("liveBox");
+    box.hidden = !LIVE;
+    $("hint128").hidden = !!LIVE;
+    $("titleNote").textContent = LIVE ? "(메시지·탁 이름에 들어가요)" : "(메시지에만 들어가요)";
+    if (!LIVE) return;
+    const lv = live(), el = $("liveSt");
+    el.textContent = making ? "탁을 만드는 중…" : liveErr ? "⚠ " + liveErr : lv ? "● 탁 「" + (tableTitle() || "이름 없음") + "」 · 코드 " + lv.t.slice(0, 4) + "…" : "탁이 없어요 — 「새 탁 만들기」를 눌러 주세요";
+    el.classList.toggle("bad", !!liveErr || (!lv && !making));
+    $("liveOpen").href = lv ? boardLink() : "#";
+    $("liveOpen").toggleAttribute("aria-disabled", !lv);
+    $("liveCopy").disabled = !lv;
+    $("liveNew").disabled = making;
+  }
+  const famLabel = (fi, text) => { const n = MK[st.ed].fams[fi].name; return /\)$/.test(n) ? n.slice(0, -1) + ": " + text + ")" : n + "(" + text + ")"; };
+  const recLabels = () => [...st.picks[st.ed]].sort((a, b) => a - b).map(i => MK[st.ed].labels[i]).concat(st.specs[st.ed].map(x => famLabel(x.fi, x.text)));
+  const modeName = () => (st.mode === "a" ? "일괄 굴리기" : "개별 굴리기");
+  function houseItems() {
+    const out = [];
+    const mr = parseInt(st.maxRoll, 10);
+    if (mr > 0) out.push("특성치 " + (st.mode === "a" ? "일괄 " : "") + "굴림 최대 " + mr + "회");
+    if (st.ed === "7" && st.noAge) out.push("나이 보정 없음");
+    if (st.ed === "6" && st.jobf !== "") out.push("직업 기능 포인트 " + MK["6"].jobf[+st.jobf]);
+    if (st.memo.trim()) out.push(st.memo.trim());
+    return out;
+  }
+  const link = () => sheetURL(st.ed) + "#" + token();
+  function message() {
+    const t = st.title.trim();
+    const lines = [(t ? "[" + t + "] " : "") + "크툴루의 부름 " + st.ed + "판 캐릭터를 「" + modeName() + "」로 만들어 주세요."];
+    const r = recLabels();
+    if (r.length) lines.push("추천 기능: " + r.join(", "));
+    const h = houseItems();
+    if (h.length) lines.push("하우스룰: " + h.join(" · "));
+    lines.push("아래 링크를 열면 새 시트가 바로 만들어져요(" + (st.mode === "a" ? "「한꺼번에 굴리기」로 시작" : "능력치를 하나씩 굴리거나 직접 입력") + ")." + (live() ? " 시트를 고치면 키퍼 보드에 실시간으로 올라가요." : ""));
+    lines.push(link());
+    return lines.join("\n");
+  }
+  const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  function paintOut() {
+    const tk = token(), over = !LIVE && tk.length > LIMIT; // 웹판은 길이 제한 없음
+    $("link").textContent = link();
+    const len = $("len");
+    len.hidden = !!LIVE;
+    len.textContent = "# 뒤 " + tk.length + " / " + LIMIT + "자";
+    len.classList.toggle("over", over);
+    paintLive();
+    $("msg").textContent = message();
+    $("openLink").href = link();
+    const r = recLabels();
+    $("picked").innerHTML = r.length ? "고른 기능 <b>" + r.length + "개</b>: " + r.map(esc).join(", ") : "아직 고른 기능이 없어요. 고르면 플레이어 시트의 그 기능에 ★추천이 붙고, 전문 분야를 고르면 그 줄이 미리 만들어져요.";
+    if (over) setStatus("링크가 너무 길어요(" + tk.length + "자). claude.ai는 128자까지만 시트에 넘겨 줘요 — 직접 입력한 전문 분야를 줄이거나 목록에서 골라 주세요.", true);
+    else if ($("status").classList.contains("warn")) setStatus("");
+  }
+  function paint() {
+    document.documentElement.setAttribute("data-mode", st.mode);
+    document.querySelectorAll("#edSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.ed === st.ed ? "true" : "false"));
+    document.querySelectorAll("#modeSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === st.mode ? "true" : "false"));
+    $("title").value = st.title; $("memo").value = st.memo; $("maxRoll").value = st.maxRoll; $("noAge").checked = st.noAge; $("jobf").value = st.jobf;
+    $("row7").hidden = st.ed !== "7"; $("row6").hidden = st.ed !== "6";
+    paintCats();
+    paintOut();
+  }
+  function paintCats() {
+    const E = MK[st.ed], box = $("cats"), picks = st.picks[st.ed];
+    box.replaceChildren();
+    E.cats.forEach(cat => {
+      const d = document.createElement("div");
+      d.className = "cat";
+      d.appendChild(Object.assign(document.createElement("h3"), { textContent: cat.name }));
+      cat.skills.forEach(i => {
+        const lab = document.createElement("label");
+        lab.className = "sk" + (picks.has(i) ? " on" : "");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = picks.has(i);
+        cb.addEventListener("change", () => { if (cb.checked) picks.add(i); else picks.delete(i); lab.className = "sk" + (cb.checked ? " on" : ""); save(); paintOut(); });
+        lab.append(cb, E.labels[i]);
+        d.appendChild(lab);
+        const fi = E.fams.findIndex(f => f.idx === i);
+        if (fi >= 0) d.appendChild(specBox(fi));
+      });
+      box.appendChild(d);
+    });
+  }
+  // 전문 분야 칸: 고른 것(칩) + 목록에서 고르기 / 직접 입력
+  function specBox(fi) {
+    const E = MK[st.ed], f = E.fams[fi], list = st.specs[st.ed];
+    const wrap = document.createElement("div");
+    wrap.className = "spec";
+    const mine = list.filter(x => x.fi === fi);
+    if (mine.length) {
+      const chips = document.createElement("div");
+      chips.className = "chips";
+      mine.forEach(x => {
+        const c = document.createElement("span");
+        c.className = "chip";
+        c.append("★ " + famLabel(fi, x.text));
+        const del = Object.assign(document.createElement("button"), { type: "button", textContent: "×" });
+        del.setAttribute("aria-label", famLabel(fi, x.text) + " 빼기");
+        del.addEventListener("click", () => { st.specs[st.ed] = list.filter(y => y !== x); save(); paintCats(); paintOut(); });
+        c.appendChild(del);
+        chips.appendChild(c);
+      });
+      wrap.appendChild(chips);
+    }
+    if (!f.multi && mine.length) return wrap; // 6판 운전은 한 줄만
+    const add = document.createElement("div");
+    add.className = "add";
+    const put = text => {
+      text = String(text || "").trim().replace(/[()（）]/g, "").slice(0, 30);
+      if (!text) return;
+      if (!list.some(y => y.fi === fi && y.text === text)) list.push({ fi, text });
+      save(); paintCats(); paintOut();
+    };
+    const inp = Object.assign(document.createElement("input"), { className: "fi", placeholder: "전문 분야 직접 입력", autocomplete: "off" });
+    inp.setAttribute("aria-label", f.name + " 전문 분야 직접 입력");
+    const ok = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "추가" });
+    ok.addEventListener("click", () => put(inp.value));
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); put(inp.value); } });
+    if (f.list.length) {
+      const sel = document.createElement("select");
+      sel.className = "sel";
+      sel.setAttribute("aria-label", f.name + " 전문 분야 고르기");
+      sel.appendChild(Object.assign(document.createElement("option"), { value: "", textContent: "전문 분야 추천…" }));
+      f.list.forEach(t => { if (!mine.some(x => x.text === t)) sel.appendChild(Object.assign(document.createElement("option"), { value: t, textContent: t })); });
+      sel.appendChild(Object.assign(document.createElement("option"), { value: "__custom", textContent: "직접 입력…" }));
+      inp.hidden = true; ok.hidden = true;
+      sel.addEventListener("change", () => {
+        if (sel.value === "__custom") { inp.hidden = false; ok.hidden = false; inp.focus(); return; }
+        put(sel.value);
+      });
+      add.appendChild(sel);
+    }
+    add.append(inp, ok);
+    wrap.appendChild(add);
+    return wrap;
+  }
+  function setStatus(m, warn) { const el = $("status"); el.textContent = m || ""; el.classList.toggle("warn", !!warn); }
+  function copyText(text, ok) {
+    $("fallback").hidden = true;
+    const fail = () => { const ta = $("fallback"); ta.value = text; ta.hidden = false; ta.focus(); ta.select(); setStatus("자동 복사가 막혀 있어요. 아래 글을 Ctrl+C(⌘+C)로 복사해 주세요.", true); };
+    if (!navigator.clipboard || !navigator.clipboard.writeText) { fail(); return; }
+    const over = !LIVE && token().length > LIMIT;
+    navigator.clipboard.writeText(text).then(() => setStatus(ok + (over ? " ⚠ 다만 링크가 128자를 넘어서 claude.ai에선 그냥 빈 시트가 열려요." : ""), over), fail);
+  }
+  MK["6"].jobf.forEach((t, i) => $("jobf").appendChild(Object.assign(document.createElement("option"), { value: String(i), textContent: t })));
+  $("jobf").insertBefore(Object.assign(document.createElement("option"), { value: "", textContent: "지정 안 함 (플레이어가 고름)" }), $("jobf").firstChild);
+  $("edSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.ed = b.dataset.ed; save(); paint(); });
+  $("modeSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.mode = b.dataset.mode; save(); paint(); });
+  $("title").addEventListener("input", () => { st.title = $("title").value; save(); if (live()) putTable(st.live); paintOut(); });
+  $("liveNew").addEventListener("click", newTable);
+  $("liveCopy").addEventListener("click", () => { if (live()) copyText(boardLink(), "키퍼 보드 링크를 복사했어요. 키퍼만 쓰세요 — 플레이어에겐 위의 메시지를 보내면 돼요."); });
+  $("liveOpen").addEventListener("click", e => { if (!live()) e.preventDefault(); else putTable(st.live); });
+  $("memo").addEventListener("input", () => { st.memo = $("memo").value; save(); paintOut(); });
+  $("maxRoll").addEventListener("input", () => { const v = parseInt($("maxRoll").value, 10); st.maxRoll = v > 0 ? String(Math.min(v, 99)) : ""; save(); paintOut(); });
+  $("noAge").addEventListener("change", () => { st.noAge = $("noAge").checked; save(); paintOut(); });
+  $("jobf").addEventListener("change", () => { st.jobf = $("jobf").value; save(); paintOut(); });
+  $("copyMsg").addEventListener("click", () => copyText(message(), "메시지를 복사했어요. 디스코드에 그대로 붙여 넣으세요."));
+  $("copyLink").addEventListener("click", () => copyText(link(), "링크를 복사했어요."));
+  $("clearPick").addEventListener("click", () => { st.picks[st.ed].clear(); st.specs[st.ed] = []; save(); paint(); });
+  paint();
+  // 웹판: 탁이 없으면 처음 열 때 하나 만들어 둠, 있으면 목록에 다시 올려 둠(목록을 지웠어도 보드에 탭이 생기게)
+  if (LIVE) {
+    if (!st.live) newTable();
+    else {
+      // 키퍼 보드에서 잠그거나 지운 탁이면 새로 만듦(잠긴 탁엔 플레이어 시트가 안 올라감). 잠긴 탁은 보드 목록에 그대로 둠
+      LIVE.isClosed(st.live.t).then(closed => {
+        if (!closed) { putTable(st.live); return; }
+        st.live = null;
+        save();
+        newTable().then(() => { if (live()) setStatus("지난 탁은 잠겨 있어서 새 탁을 만들었어요. 링크가 바뀌었으니 새 링크를 보내 주세요."); });
+      }, () => putTable(st.live));
+    }
+  }
+})();
+</script>
+
+</body>
+</html>
