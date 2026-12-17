@@ -186,26 +186,75 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
 //   c/<탁>/<uid>/<캐릭터 id> = { d: JSON 글자, img: 이미지 data URL, u: 시트 수정 시각, at: 서버 시각 }  (플레이어는 자기 uid 칸만)
 //   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
 //   g/<탁>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
-// 로그인은 익명(브라우저마다 uid 하나, 사이트 데이터를 지우면 새 uid)
+//   u/<uid>/<캐릭터 id> = { d, u, at, app }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
+//   ut/<uid>        = 키퍼 탁 목록 JSON (구글 로그인한 키퍼 — 다른 기기에서도 보드 탭이 생기게)
+// 로그인: 기본은 익명(브라우저마다 uid 하나). 「구글로 로그인」은 선택 — 익명 계정에 구글을 이어 붙여서 uid가 그대로 유지됨
+// (그 구글 계정이 다른 기기에서 이미 쓰였으면 그 계정으로 바뀜 → 페이지를 새로 엶)
 window.CocLive = (() => {
   "use strict";
   const CFG = {"apiKey": "AIzaSyDtamtIOeZZZF2nckOug38eikuxvnh7gWI", "authDomain": "coc-character-sheet-5d8f9.firebaseapp.com", "databaseURL": "https://coc-character-sheet-5d8f9-default-rtdb.asia-southeast1.firebasedatabase.app", "projectId": "coc-character-sheet-5d8f9", "appId": "1:429330198672:web:d56093219070779f50a815"};
   const SDK = "https://www.gstatic.com/firebasejs/13.5.1/firebase-";
-  let boot = null;
-  function init() {
-    if (!boot) {
-      boot = (async () => {
+  let authBoot = null, authNow = null, boot = null, curUid;
+  const acctCbs = new Set();
+  const acct = u => (u ? { uid: u.uid, google: !u.isAnonymous, name: u.displayName || "", email: u.email || "" } : null);
+  const tellAcct = () => { const a = authNow ? acct(authNow.auth.currentUser) : null; acctCbs.forEach(f => f(a)); };
+  // SDK·로그인 상태만 불러옴(익명 로그인은 아직 안 함)
+  function loadAuth() {
+    if (!authBoot) {
+      authBoot = (async () => {
         const [F, A, D] = await Promise.all(["app", "auth", "database"].map(m => import(SDK + m + ".js")));
         const app = F.initializeApp(CFG);
         const auth = A.getAuth(app);
         await auth.authStateReady();
-        if (!auth.currentUser) await A.signInAnonymously(auth);
-        return { D, db: D.getDatabase(app), uid: auth.currentUser.uid };
+        authNow = { A, D, app, auth, db: D.getDatabase(app) };
+        curUid = auth.currentUser ? auth.currentUser.uid : null;
+        A.onAuthStateChanged(auth, u => {
+          const uid = u ? u.uid : null;
+          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); bk.clear(); }
+          tellAcct();
+        });
+        return authNow;
+      })();
+      authBoot.catch(() => { authBoot = null; });
+    }
+    return authBoot;
+  }
+  // 서버를 쓸 때: 로그인 안 돼 있으면 익명으로
+  function init() {
+    if (!boot) {
+      boot = (async () => {
+        const x = await loadAuth();
+        if (!x.auth.currentUser) await x.A.signInAnonymously(x.auth);
       })();
       boot.catch(() => { boot = null; }); // 실패하면 다음 호출 때 다시 시도
     }
-    return boot;
+    return boot.then(() => {
+      if (!authNow.auth.currentUser) { boot = null; return init(); } // 로그아웃 직후
+      return { D: authNow.D, db: authNow.db, uid: authNow.auth.currentUser.uid };
+    });
   }
+  // ---- 계정(선택 구글 로그인) ----
+  function onAccount(cb) { acctCbs.add(cb); loadAuth().then(() => tellAcct(), () => cb(null)); }
+  // 버튼 클릭에서 바로 불러야 함(중간에 기다리면 팝업이 막힘) → 페이지를 열 때 loadAuth를 미리 해 둠
+  function googleLogin() {
+    if (!authNow) return Promise.reject(new Error("NOT_READY"));
+    const { A, auth } = authNow;
+    const prov = new A.GoogleAuthProvider();
+    prov.setCustomParameters({ prompt: "select_account" });
+    const cur = auth.currentUser;
+    const p = cur && cur.isAnonymous
+      ? A.linkWithPopup(cur, prov).then(() => cur.reload()).then(() => ({ switched: false }))
+      : A.signInWithPopup(auth, prov).then(() => ({ switched: true }));
+    return p.catch(e => {
+      // 이 구글 계정을 다른 기기에서 이미 썼음 → 그 계정으로 로그인(uid가 바뀜)
+      if (e && /credential-already-in-use|email-already-in-use/.test(e.code || "")) {
+        const cred = A.GoogleAuthProvider.credentialFromError(e);
+        if (cred) return A.signInWithCredential(auth, cred).then(() => ({ switched: true }));
+      }
+      throw e;
+    }).then(r => { tellAcct(); return r; });
+  }
+  async function logout() { const x = await loadAuth(); await x.A.signOut(x.auth); }
   const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
   const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => ABC[b & 63]).join("");
   const T_RE = /^[A-Za-z0-9_-]{8,24}$/, K_RE = /^[A-Za-z0-9_-]{16,40}$/;
@@ -214,7 +263,11 @@ window.CocLive = (() => {
     if (/TABLE_CLOSED/.test(s)) return "키퍼가 이 탁을 잠갔어요 — 이제 고친 내용은 이 탁으로 안 가요. 다른 키퍼 탁에 데려가려면 그 메이킹 링크를 「받은 링크 열기」에 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요";
     if (/permission|PERMISSION_DENIED/i.test(s)) return "권한이 없어요(탁이 없거나 키가 틀렸어요)";
     if (/network|offline|unavailable|Failed to fetch/i.test(s)) return "인터넷 연결을 확인해 주세요";
-    if (/admin-restricted|operation-not-allowed/i.test(s)) return "Firebase에서 익명 로그인이 꺼져 있어요";
+    if (/admin-restricted|operation-not-allowed/i.test(s)) return "Firebase에서 이 로그인 방법이 꺼져 있어요";
+    if (/popup-closed-by-user|cancelled-popup-request|user-cancelled/i.test(s)) return "로그인 창을 닫았어요";
+    if (/popup-blocked/i.test(s)) return "브라우저가 로그인 창(팝업)을 막았어요 — 이 사이트 팝업을 허용해 주세요";
+    if (/unauthorized-domain/i.test(s)) return "Firebase 「승인된 도메인」에 이 사이트 주소가 없어요";
+    if (/NOT_READY/.test(s)) return "아직 준비 중이에요 — 잠시 뒤 다시 눌러 주세요";
     return "연결하지 못했어요 (" + s.slice(0, 80) + ")";
   };
 
@@ -343,11 +396,81 @@ window.CocLive = (() => {
     }, e => onErr && onErr(why(e)));
     return () => { dead = true; if (off) off(); if (offLock) offLock(); };
   }
+  // ---- 계정 백업(구글 로그인했을 때만) ----
+  const bk = new Map();
+  const googleUser = () => { const u = authNow && authNow.auth.currentUser; return u && !u.isAnonymous ? u : null; };
+  async function backupChar(app, c) {
+    await loadAuth();
+    const u = googleUser();
+    if (!u || !c || !c.id || String(c.id).length > 40) return false;
+    const img = (c.prof && c.prof.img) || "";
+    const d = JSON.stringify({ app, v: 1, c: Object.assign({}, c, { prof: Object.assign({}, c.prof, { img: "" }) }) }, strip);
+    const prev = bk.get(c.id) || {};
+    if (prev.d === d && prev.img === img) return false;
+    bk.set(c.id, { d, img });
+    try {
+      const { D, db } = authNow;
+      const upd = {};
+      upd["u/" + u.uid + "/" + c.id] = { d, u: Number(c.updatedAt) || 0, at: D.serverTimestamp(), app };
+      if (prev.img !== img) upd["ui/" + u.uid + "/" + c.id] = img || null;
+      await D.update(D.ref(db), upd);
+      return true;
+    } catch (e) { bk.delete(c.id); throw e; }
+  }
+  // 백업 목록(이미지 빼고). [{cid, u, at, app, c}]
+  async function listBackups() {
+    await loadAuth();
+    const u = googleUser();
+    if (!u) return [];
+    const { D, db } = authNow;
+    const snap = await D.get(D.ref(db, "u/" + u.uid));
+    const out = [];
+    snap.forEach(ch => {
+      const v = ch.val() || {};
+      let o = null;
+      try { o = JSON.parse(v.d); } catch (e) {}
+      if (o && o.c && typeof o.c === "object") out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: o.app || v.app || "", c: o.c });
+    });
+    return out;
+  }
+  async function backupImg(cid) {
+    const u = googleUser();
+    if (!u) return "";
+    const { D, db } = authNow;
+    return String((await D.get(D.ref(db, "ui/" + u.uid + "/" + cid))).val() || "");
+  }
+  async function dropBackup(cid) {
+    const u = googleUser();
+    if (!u) return;
+    const { D, db } = authNow;
+    const upd = {};
+    upd["u/" + u.uid + "/" + cid] = null;
+    upd["ui/" + u.uid + "/" + cid] = null;
+    await D.update(D.ref(db), upd);
+    bk.delete(cid);
+  }
+  // 키퍼 탁 목록: { list: [{t,k,title,at}], gone: [지운 탁 코드] }
+  async function loadAcctTables() {
+    await loadAuth();
+    const u = googleUser();
+    if (!u) return null;
+    const { D, db } = authNow;
+    try { return JSON.parse((await D.get(D.ref(db, "ut/" + u.uid))).val() || "null"); } catch (e) { return null; }
+  }
+  async function saveAcctTables(obj) {
+    await loadAuth();
+    const u = googleUser();
+    if (!u) return;
+    const { D, db } = authNow;
+    await D.set(D.ref(db, "ut/" + u.uid), JSON.stringify(obj));
+  }
+
   // 서버와 연결돼 있는지
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, onConn, why, T_RE, K_RE };
+  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, onConn, why, T_RE, K_RE,
+    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
 <script>
