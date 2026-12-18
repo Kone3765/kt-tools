@@ -809,7 +809,7 @@ html.viewmode .gl-item { cursor: default; }
 //   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
 //   g/<탁>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
 //   so/<탁>         = true (키퍼가 「플레이어끼리 기능 보기」를 켬)
-//   s/<탁>/<uid>/<캐릭터 id> = { d: {app, name, player, skills: [[기능, 수치]]} JSON, at } (찍은 기능만 추린 것 — so가 true일 때만 그 탁에 시트를 올린 플레이어가 읽음, 쓰는 건 본인만)
+//   s/<탁>/<uid>/<캐릭터 id> = { d: {app, name, player, skills: [[기능, 수치]]} JSON, at } (찍은 기능만 추린 것 — so가 true일 때만 그 탁에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
 //   u/<uid>/<캐릭터 id> = { d, u, at, app }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
 //   ut/<uid>        = 키퍼 탁 목록 JSON (구글 로그인한 키퍼 — 다른 기기에서도 보드 탭이 생기게)
 // 로그인: 기본은 익명(브라우저마다 uid 하나). 「구글로 로그인」은 선택 — 익명 계정에 구글을 이어 붙여서 uid가 그대로 유지됨
@@ -1007,6 +1007,11 @@ window.CocLive = (() => {
       return true;
     } catch (e) { lastShare.delete(key); throw e; }
   }
+  // 키퍼가 대신 올림: 이 기능이 생기기 전에 들어왔거나 잠긴 탁의 시트도 보이게
+  async function pushShareFor(t, uid, cid, data) {
+    const { D, db } = await init();
+    await D.set(D.ref(db, "s/" + t + "/" + uid + "/" + cid), { d: JSON.stringify(data), at: D.serverTimestamp() });
+  }
   // cb([{cid, at, app, name, player, skills: [[기능, 수치]]}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
   function watchShares(t, cb, onErr) {
     let off = null, dead = false;
@@ -1152,7 +1157,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, pushShare, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
@@ -4198,6 +4203,26 @@ window.CocLive = (() => {
     if (w.offList) w.offList();
     delete liveShare[t];
   }
+  // 한 사람 줄(보기만): 이름·플레이어·기능 칩
+  function liveShareWho(x) {
+    const row = document.createElement("div");
+    row.className = "sb-who";
+    const h = document.createElement("div");
+    h.className = "sb-name";
+    h.append(Object.assign(document.createElement("b"), { textContent: x.name || "이름 없음" }));
+    if (x.player) h.append(mkSpan("", x.player));
+    if (x.app !== SHARE_APP) h.append(mkSpan("", x.app === "coc7-chara-sheet" ? "7판" : "6판"));
+    const chips = document.createElement("div");
+    chips.className = "sb-chips";
+    x.skills.slice().sort((a, b) => (b[1] || 0) - (a[1] || 0)).forEach(([label, n]) => {
+      const s = mkSpan("sb-chip", label + " ");
+      s.append(Object.assign(document.createElement("b"), { textContent: n == null ? "–" : String(n) }));
+      chips.append(s);
+    });
+    if (!x.skills.length) chips.append(mkSpan("sb-none", "아직 찍은 기능이 없어요"));
+    row.append(h, chips);
+    return row;
+  }
   function paintLiveShare() {
     let box = $("liveShareBox");
     const v = LIVE && C && !viewMode ? liveOf(C.id) : null, w = v && liveShare[v.t];
@@ -4217,26 +4242,28 @@ window.CocLive = (() => {
     box.dataset.sig = sig;
     const sum0 = document.createElement("summary");
     sum0.append(Object.assign(document.createElement("b"), { textContent: "👥 같은 탁 플레이어가 찍은 기능" }), mkSpan("sb-n", w.list ? others.length + "명 · 보기만 돼요" : "불러오는 중…"));
-    const rows = others.map(x => {
-      const row = document.createElement("div");
-      row.className = "sb-who";
-      const h = document.createElement("div");
-      h.className = "sb-name";
-      h.append(Object.assign(document.createElement("b"), { textContent: x.name || "이름 없음" }));
-      if (x.player) h.append(mkSpan("", x.player));
-      if (x.app !== SHARE_APP) h.append(mkSpan("", x.app === "coc7-chara-sheet" ? "7판" : "6판"));
-      const chips = document.createElement("div");
-      chips.className = "sb-chips";
-      x.skills.slice().sort((a, b) => (b[1] || 0) - (a[1] || 0)).forEach(([label, n]) => {
-        const s = mkSpan("sb-chip", label + " ");
-        s.append(Object.assign(document.createElement("b"), { textContent: n == null ? "–" : String(n) }));
-        chips.append(s);
-      });
-      if (!x.skills.length) chips.append(mkSpan("sb-none", "아직 찍은 기능이 없어요"));
-      row.append(h, chips);
-      return row;
-    });
-    box.replaceChildren(sum0, ...(rows.length ? rows : !w.list ? [] : [mkSpan("sb-none", w.err ? "불러오지 못했어요. 새로 고침(F5) 해 주세요." : "아직 다른 플레이어가 없어요.")]));
+    const rows = others.map(liveShareWho);
+    box.replaceChildren(sum0, ...(rows.length ? rows : !w.list ? [] : [mkSpan("sb-none", w.err ? "불러오지 못했어요. 새로 고침(F5) 해 주세요." : "아직 보이는 다른 시트가 없어요. 다른 플레이어가 탁에 들어오면 여기에 나타나요.")]));
+  }
+
+  // 키퍼 보드: 켜져 있으면 올라온 시트(c)와 보이는 요약(s)을 비교해서, 빠졌거나 옛날 거면 대신 올림
+  const liveShareKey = x => JSON.stringify([x.name, x.player, x.skills]);
+  function liveUnshared(t) {
+    const r = liveRows[t];
+    if (!r || !r.share || !r.shares) return [];
+    const seen = new Map(r.shares.map(x => [x.cid, liveShareKey(x)]));
+    return r.rows.map(x => ({ e: x.e, data: liveShareData(x.c) })).filter(x => seen.get(x.e.cid) !== liveShareKey(x.data));
+  }
+  var livePubTimer = {}, livePubTried = {}, liveBoardShareOpen = true;
+  function livePublish(t) {
+    clearTimeout(livePubTimer[t]);
+    // 플레이어 시트가 직접 올린 게 먼저 오게 잠깐 기다림
+    livePubTimer[t] = setTimeout(() => liveUnshared(t).forEach(x => {
+      const id = t + "/" + x.e.cid, key = liveShareKey(x.data);
+      if (livePubTried[id] === key) return; // 같은 내용은 한 번만(거절되면 되돌아온 값 때문에 끝없이 다시 시도하던 것 막음)
+      livePubTried[id] = key;
+      LIVE.pushShareFor(t, x.e.uid, x.e.cid, x.data).catch(() => {});
+    }), 1500);
   }
 
   // ---- 키퍼: 보드 위 「탁」 탭 ----
@@ -4245,8 +4272,19 @@ window.CocLive = (() => {
     loadLiveTables();
     liveTables.forEach(tb => {
       if (liveWatch[tb.t]) return;
-      liveRows[tb.t] = { rows: [], other: 0, err: "", loading: true, locked: false, share: false };
-      const offShare = LIVE.watchShareOn(tb.t, on => { if (liveRows[tb.t]) { liveRows[tb.t].share = on; liveRepaint(); } });
+      liveRows[tb.t] = { rows: [], other: 0, err: "", loading: true, locked: false, share: false, shares: null };
+      let offList = null;
+      const offOn = LIVE.watchShareOn(tb.t, on => {
+        if (offList) offList();
+        offList = null;
+        if (!liveRows[tb.t]) return;
+        liveRows[tb.t].share = on;
+        liveRows[tb.t].shares = null;
+        Object.keys(livePubTried).forEach(k => { if (k.startsWith(tb.t + "/")) delete livePubTried[k]; }); // 껐다 켜면 다시 시도
+        if (on) offList = LIVE.watchShares(tb.t, list => { if (liveRows[tb.t]) { liveRows[tb.t].shares = list; livePublish(tb.t); liveRepaint(); } });
+        liveRepaint();
+      });
+      const offShare = () => { offOn(); if (offList) offList(); };
       const offTable = LIVE.watchTable(tb.t, tb.k, list => liveGot(tb.t, list),
         err => { liveRows[tb.t] = Object.assign(liveRows[tb.t] || { rows: [], other: 0 }, { err, loading: false }); liveRepaint(); },
         locked => { if (liveRows[tb.t]) { liveRows[tb.t].locked = locked; liveRepaint(); } });
@@ -4269,7 +4307,8 @@ window.CocLive = (() => {
     });
     const rows = [...best.values()].sort((a, b) => (a.c.createdAt || 0) - (b.c.createdAt || 0))
       .map(x => ({ e: { key: "L:" + t + ":" + x.cid, src: "live", t, uid: x.uid, cid: x.cid, at: x.at }, c: normalize(x.c) }));
-    liveRows[t] = { rows, other: others.size, err: "", loading: false, locked: !!(liveRows[t] && liveRows[t].locked), share: !!(liveRows[t] && liveRows[t].share) };
+    liveRows[t] = { rows, other: others.size, err: "", loading: false, locked: !!(liveRows[t] && liveRows[t].locked), share: !!(liveRows[t] && liveRows[t].share), shares: (liveRows[t] && liveRows[t].shares) || null };
+    livePublish(t);
     liveRepaint();
   }
   // 여러 번 몰려와도 한 번만 다시 그림. requestAnimationFrame은 뒤에 깔린 탭에서 안 돌아서 타이머로(뒤 탭에서도 갱신)
@@ -4356,6 +4395,19 @@ window.CocLive = (() => {
       setStatus(name + " 탁을 서버에서 지웠어요.");
     }, "danger");
     const parts = [head, acts];
+    if (r.share) {
+      // 플레이어에게 보이는 그대로 + 아직 안 올라간 시트
+      const list = (r.shares || []).slice().sort((a, b) => (a.name || "힣").localeCompare(b.name || "힣", "ko")), miss = liveUnshared(tb.t).filter(x => !list.some(y => y.cid === x.e.cid));
+      const box = document.createElement("details");
+      box.className = "sharebox";
+      box.open = liveBoardShareOpen;
+      box.addEventListener("toggle", () => { liveBoardShareOpen = box.open; });
+      const s0 = document.createElement("summary");
+      s0.append(Object.assign(document.createElement("b"), { textContent: "👥 플레이어에게 보이는 내용" }), mkSpan("sb-n", r.shares ? list.length + "명 (각자 자기 것 빼고 보여요)" : "불러오는 중…"));
+      box.append(s0, ...list.map(liveShareWho));
+      if (miss.length) box.append(mkSpan("sb-none", "아직 안 보이는 시트: " + miss.map(x => x.data.name || "이름 없음").join(", ") + " — 잠시 뒤에도 그대로면 그 플레이어에게 시트를 새로 고침(F5)해 달라고 해 주세요."));
+      parts.push(box);
+    }
     if (r.other) parts.push(mkSpan("", (liveED === "6" ? "7" : "6") + "판 캐릭터 " + r.other + "명은 " + (liveED === "6" ? "7" : "6") + "판 시트의 키퍼 보드에서 보여요."));
     bar.replaceChildren(...parts);
   }
