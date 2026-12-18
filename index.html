@@ -88,6 +88,7 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
       <h1>내 캐릭터</h1>
     </div>
     <div class="acts">
+      <a class="btn" id="pbBtn" href="pb.html" hidden>👥 플레이어 보드</a>
       <a class="btn e6" href="s6.html#new">＋ 6판 새 캐릭터</a>
       <a class="btn e7" href="s7.html#new">＋ 7판 새 캐릭터</a>
     </div>
@@ -120,7 +121,7 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
 //   c/<탁>/<uid>/<캐릭터 id> = { d: JSON 글자, img: 이미지 data URL, u: 시트 수정 시각, at: 서버 시각 }  (플레이어는 자기 uid 칸만)
 //   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
 //   g/<탁>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
-//   so/<탁>         = true (키퍼가 「플레이어끼리 기능 보기」를 켬)
+//   so/<탁>         = true (키퍼가 플레이어 보드를 켬)
 //   s/<탁>/<uid>/<캐릭터 id> = { d: {app, name, player, skills: [[기능, 수치]]} JSON, at } (찍은 기능만 추린 것 — so가 true일 때만 그 탁에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
 //   u/<uid>/<캐릭터 id> = { d, u, at, app }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
 //   ut/<uid>        = 키퍼 탁 목록 JSON (구글 로그인한 키퍼 — 다른 기기에서도 보드 탭이 생기게)
@@ -296,7 +297,7 @@ window.CocLive = (() => {
     await wipe("s");
     await D.remove(D.ref(db, "so/" + t));
   }
-  // ---- 플레이어끼리 기능 보기 (키퍼가 탁마다 켜고 끔) ----
+  // ---- 플레이어 보드 (키퍼가 탁마다 켜고 끔, pb.html) ----
   async function setShare(t, on) {
     const { D, db } = await init();
     if (on) await D.set(D.ref(db, "so/" + t), true);
@@ -569,6 +570,8 @@ window.CocLive = (() => {
     empty.hidden = list.length > 0;
     empty.textContent = all.length ? "찾는 캐릭터가 없어요." : "아직 캐릭터가 없어요. 위의 「6판 새 캐릭터」·「7판 새 캐릭터」로 만들어 보세요.";
     paintAcct(all);
+    // 탁에 들어간 시트가 있을 때만 「플레이어 보드」
+    $("pbBtn").hidden = !["coc6", "coc7"].some(k => { try { return Object.values(JSON.parse(localStorage.getItem(k + "-chara-sheet-v1:live") || "{}")).some(x => x && x.t); } catch (e) { return false; } });
   }
 
   // ---- 계정(선택 구글 로그인) ----
