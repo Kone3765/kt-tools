@@ -205,7 +205,9 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 .val.empty .vwrap, .val.spinning .vwrap { color: var(--muted); }
 .abin { font-size: 18px; width: 2.8em; padding: 2px 4px; }
 .mtag { display: inline-block; margin-right: 6px; font-size: 10.5px; font-weight: 600; color: var(--neg); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; vertical-align: 2px; }
-.money { display: grid; gap: 2px; text-align: left; font-size: 13.5px; font-weight: 500; white-space: nowrap; width: 7.4em; }
+.money { display: grid; gap: 4px; text-align: left; font-size: 13.5px; font-weight: 500; white-space: nowrap; width: 9.4em; }
+.money i { display: block; min-height: 1.4em; font-family: var(--font-body); font-style: normal; letter-spacing: -0.01em; font-weight: 400; font-size: 11.5px; color: var(--muted); }
+.won-note { margin: 0; padding: 6px 10px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .money span { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; }
 .money b { font-weight: 600; }
 .derived td.f { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
@@ -660,6 +662,7 @@ html.viewmode .gl-item { cursor: default; }
             <thead><tr><th scope="col">항목</th><th scope="col">주사위</th><th scope="col" class="num">금액</th></tr></thead>
             <tbody id="incomeBody"></tbody>
           </table>
+          <p class="won-note">원화는 100엔 835원(2026년 12월 환율)으로 바꾼 어림값이에요.</p>
         </div>
       </section>
     </div>
@@ -1229,6 +1232,15 @@ window.CocLive = (() => {
     15: ["1,000만 엔", "5,000만 엔"], 16: ["2,000만 엔", "1억 엔"], 17: ["3,000만 엔", "1억 5천만 엔"],
     18: ["5,000만 엔 이상", "2억 5천만 엔 이상"]
   };
+  // 한국 원 어림값(2026-12-19 사용자 요청): 표가 엔화라 환율로 바꿈. "1억 5천만 엔" → "약 12억 5,000만 원"
+  const YEN_RATE = 8.35;
+  function wonOfYen(s) {
+    const num = re => { const m = s.match(re); return m ? Number(m[1].replace(/,/g, "")) : 0; };
+    const n = num(/([\d,]+)억/) * 1e8 + num(/(\d+)천만/) * 1e7 + num(/([\d,]+)만/) * 1e4, tail = s.match(/이하|이상/);
+    return n ? "약 " + wonText(n * YEN_RATE) + (tail ? " " + tail[0] : "") : "";
+  }
+  // 보드에 나오는 두 줄: [["연수입", "1,000만 엔 (약 8,350만 원)"], ["재산", …]]
+  const incomeRows = c => ["연수입", "재산"].map((k, i) => { const x = c.ab.INC.dice && INCOME[sum(c.ab.INC.dice)][i]; return [k, x ? x + " (" + wonOfYen(x) + ")" : "–"]; });
   // 사용자 구글 시트(Z10)의 직업 기능 선택지와 같음
   const JOB_FORMULAS = [
     { id: "edu20", label: "교육×20", calc: a => a.EDU * 20, need: ["EDU"] },
@@ -1644,7 +1656,7 @@ window.CocLive = (() => {
       if (r.add) { const m = document.createElement("span"); m.className = "mod"; m.textContent = "+ " + r.add; cell.appendChild(m); }
       const e = { tr, dice, out: val };
       if (r.key === "INC") {
-        val.innerHTML = '<span class="vwrap"><div class="money"><div><span>연수입</span><b></b></div><div><span>재산</span><b></b></div></div></span>';
+        val.innerHTML = '<span class="vwrap"><div class="money"><div><span>연수입</span><b></b><i></i></div><div><span>재산</span><b></b><i></i></div></div></span>';
       } else if (fixed) {
         val.innerHTML = '<span class="mtag" hidden>직접</span><span class="vwrap">–</span>';
         e.mtag = val.querySelector(".mtag");
@@ -1672,6 +1684,7 @@ window.CocLive = (() => {
       const m = v == null ? ["–", "–"] : INCOME[v];
       bs[0].textContent = m[0];
       bs[1].textContent = m[1];
+      e.out.querySelectorAll("i").forEach((x, i) => { x.textContent = wonOfYen(m[i]); });
     } else if (e.input) {
       if (document.activeElement !== e.input) e.input.value = v == null ? "" : String(v);
     } else {
@@ -3399,7 +3412,7 @@ window.CocLive = (() => {
     ab.appendChild(g);
     const fmt = v => (v == null ? "–" : String(v));
     ab.appendChild(listOf([["행운", fmt(dv.luck)], ["아이디어", fmt(dv.idea)], ["지식", fmt(dv.know)], ["데미지 보너스", dv.db == null ? "–" : prettyDB(dv.db)],
-      ["연수입 · 재산", c.ab.INC.dice ? INCOME[sum(c.ab.INC.dice)].join(" · ") : "–"]]));
+      ...incomeRows(c)]));
     // 상태
     const st = box("상태");
     const mad = [c.mad.temp && "일시적 광기", c.mad.long && "장기적 광기"].filter(Boolean).join(" · ");
@@ -3964,6 +3977,14 @@ window.CocLive = (() => {
   }
   const liveOf = id => (liveMap[id] && !liveMap[id].off ? liveMap[id] : null); // 지금 보내는 중인 것만
 
+  // 원화 어림값 글자(6판 연수입·재산, 7판 재력 — 같이 씀): 1608000 → "161만 원"
+  function wonText(n) {
+    if (!(n > 0)) return "";
+    const step = n < 1e5 ? 1e3 : n < 1e6 ? 1e4 : 10 ** (Math.floor(Math.log10(n)) - 2);
+    const v = Math.round(n / step) * step, eok = Math.floor(v / 1e8), man = Math.floor((v % 1e8) / 1e4), rest = Math.round((v % 1e4) / 1e3);
+    return [eok && eok.toLocaleString("en-US") + "억", man && man.toLocaleString("en-US") + "만", rest && rest + "천"].filter(Boolean).join(" ") + " 원";
+  }
+
   // ---- 시트 저장(6판·7판 같이 씀): 같은 브라우저에 탭이 여러 개여도 서로의 시트를 안 지움 ----
   // 예전엔 탭마다 자기가 아는 목록을 통째로 저장해서, 먼저 열려 있던 탭이 닫힐 때 다른 탭에서 새로 만든 시트가 사라졌음(2026-12-18).
   // 저장할 때 저장소가 바뀌어 있으면 먼저 합침: 여기 없는 시트는 들여오고, 다른 탭만 고친 시트는 그쪽 걸 쓰고, 둘 다 고쳤으면 이 탭 걸 씀.
@@ -4260,7 +4281,7 @@ window.CocLive = (() => {
         app: SHARE_APP, name: c.prof.name, player: c.prof.player, quote: c.prof.quote,
         meta: [c.prof.job, c.prof.age && c.prof.age + "세", c.prof.sex, c.prof.nation, c.prof.era].filter(Boolean).join(" · "),
         ab: AB_DEF.map(r => [six ? r.key + " " + r.name : r.name, a[r.key]]),
-        info: six ? [["행운", fmt(dv.luck)], ["아이디어", fmt(dv.idea)], ["지식", fmt(dv.know)], ["데미지 보너스", db], ["연수입 · 재산", c.ab.INC.dice ? INCOME[sum(c.ab.INC.dice)].join(" · ") : "–"]]
+        info: six ? [["행운", fmt(dv.luck)], ["아이디어", fmt(dv.idea)], ["지식", fmt(dv.know)], ["데미지 보너스", db], ...incomeRows(c)]
           : [["이동력", fmt(dv.mov)], ["피해 보너스", db], ["체구", fmt(dv.build)]],
         st: six ? [st("HP", "hp", dv.hp), st("MP", "mp", dv.mp), st("SAN", "san", dv.san, dv.sanmax)]
           : [st("체력", "hp", dv.hp), st("마력", "mp", dv.mp), st("이성", "san", dv.san, dv.sanmax), st("행운", "luk", dv.luck)],

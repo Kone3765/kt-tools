@@ -3103,12 +3103,6 @@ window.CocLive = (() => {
   // 한국 원 어림값(2026-12-19 사용자 요청). 룰북(수호자 룰북·탐사자 핸드북)엔 원화 기준이 없어서 룰북 현대 표를 환율로 바꿈.
   // 1920년대 표는 같은 재력이면 현대 표가 모든 칸에서 정확히 20배라 ×20 해서 「지금 돈」으로 침
   const WON_RATE = 1340, WON_NOTE = "원화는 룰북에 없어서 1달러 " + WON_RATE.toLocaleString("en-US") + "원(2026년 12월 환율)으로 바꾼 어림값이에요.";
-  function wonText(n) {
-    if (!(n > 0)) return "";
-    const step = n < 1e5 ? 1e3 : n < 1e6 ? 1e4 : 10 ** (Math.floor(Math.log10(n)) - 2);
-    const v = Math.round(n / step) * step, eok = Math.floor(v / 1e8), man = Math.floor((v % 1e8) / 1e4), rest = Math.round((v % 1e4) / 1e3);
-    return [eok && eok.toLocaleString("en-US") + "억", man && man.toLocaleString("en-US") + "만", rest && rest + "천"].filter(Boolean).join(" ") + " 원";
-  }
   // "$5,000" "$1백만" "$1억+" → 약 ○○ 원 (그 이상)
   function wonOf(s, era) {
     const m = String(s).replace(/,/g, "").match(/^\$([\d.]+)(백만|억)?(\+)?$/);
@@ -4627,6 +4621,14 @@ window.CocLive = (() => {
   }
   const liveOf = id => (liveMap[id] && !liveMap[id].off ? liveMap[id] : null); // 지금 보내는 중인 것만
 
+  // 원화 어림값 글자(6판 연수입·재산, 7판 재력 — 같이 씀): 1608000 → "161만 원"
+  function wonText(n) {
+    if (!(n > 0)) return "";
+    const step = n < 1e5 ? 1e3 : n < 1e6 ? 1e4 : 10 ** (Math.floor(Math.log10(n)) - 2);
+    const v = Math.round(n / step) * step, eok = Math.floor(v / 1e8), man = Math.floor((v % 1e8) / 1e4), rest = Math.round((v % 1e4) / 1e3);
+    return [eok && eok.toLocaleString("en-US") + "억", man && man.toLocaleString("en-US") + "만", rest && rest + "천"].filter(Boolean).join(" ") + " 원";
+  }
+
   // ---- 시트 저장(6판·7판 같이 씀): 같은 브라우저에 탭이 여러 개여도 서로의 시트를 안 지움 ----
   // 예전엔 탭마다 자기가 아는 목록을 통째로 저장해서, 먼저 열려 있던 탭이 닫힐 때 다른 탭에서 새로 만든 시트가 사라졌음(2026-12-18).
   // 저장할 때 저장소가 바뀌어 있으면 먼저 합침: 여기 없는 시트는 들여오고, 다른 탭만 고친 시트는 그쪽 걸 쓰고, 둘 다 고쳤으면 이 탭 걸 씀.
@@ -4923,7 +4925,7 @@ window.CocLive = (() => {
         app: SHARE_APP, name: c.prof.name, player: c.prof.player, quote: c.prof.quote,
         meta: [c.prof.job, c.prof.age && c.prof.age + "세", c.prof.sex, c.prof.nation, c.prof.era].filter(Boolean).join(" · "),
         ab: AB_DEF.map(r => [six ? r.key + " " + r.name : r.name, a[r.key]]),
-        info: six ? [["행운", fmt(dv.luck)], ["아이디어", fmt(dv.idea)], ["지식", fmt(dv.know)], ["데미지 보너스", db], ["연수입 · 재산", c.ab.INC.dice ? INCOME[sum(c.ab.INC.dice)].join(" · ") : "–"]]
+        info: six ? [["행운", fmt(dv.luck)], ["아이디어", fmt(dv.idea)], ["지식", fmt(dv.know)], ["데미지 보너스", db], ...incomeRows(c)]
           : [["이동력", fmt(dv.mov)], ["피해 보너스", db], ["체구", fmt(dv.build)]],
         st: six ? [st("HP", "hp", dv.hp), st("MP", "mp", dv.mp), st("SAN", "san", dv.san, dv.sanmax)]
           : [st("체력", "hp", dv.hp), st("마력", "mp", dv.mp), st("이성", "san", dv.san, dv.sanmax), st("행운", "luk", dv.luck)],
