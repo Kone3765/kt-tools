@@ -231,6 +231,12 @@ window.CocLive = (() => {
     return { t, k };
   }
   // 키퍼 링크로 들어온 브라우저를 그 탁 키퍼로 올림(이미 올라 있어도 같은 값을 다시 씀)
+  // 내가 이 탁 키퍼로 등록돼 있으면 키퍼 키(다른 기기에서 만든 탁도 같은 구글 계정이면 나옴), 아니면 ""
+  async function keeperKey(t) {
+    const { D, db, uid } = await init();
+    const k = (await D.get(D.ref(db, "kp/" + t + "/" + uid))).val();
+    return K_RE.test(String(k || "")) ? k : "";
+  }
   async function joinKeeper(t, k) {
     if (!T_RE.test(t) || !K_RE.test(k)) throw new Error("PERMISSION_DENIED");
     const { D, db, uid } = await init();
@@ -527,7 +533,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>

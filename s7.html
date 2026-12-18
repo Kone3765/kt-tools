@@ -994,6 +994,12 @@ window.CocLive = (() => {
     return { t, k };
   }
   // 키퍼 링크로 들어온 브라우저를 그 탁 키퍼로 올림(이미 올라 있어도 같은 값을 다시 씀)
+  // 내가 이 탁 키퍼로 등록돼 있으면 키퍼 키(다른 기기에서 만든 탁도 같은 구글 계정이면 나옴), 아니면 ""
+  async function keeperKey(t) {
+    const { D, db, uid } = await init();
+    const k = (await D.get(D.ref(db, "kp/" + t + "/" + uid))).val();
+    return K_RE.test(String(k || "")) ? k : "";
+  }
   async function joinKeeper(t, k) {
     if (!T_RE.test(t) || !K_RE.test(k)) throw new Error("PERMISSION_DENIED");
     const { D, db, uid } = await init();
@@ -1290,7 +1296,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
@@ -3302,12 +3308,13 @@ window.CocLive = (() => {
   // (보라에서 초록으로 넘어갔다가 능력치를 안 건드리고 돌아오면 일괄 굴림 기록을 되살림)
   // 확인 창 (페이지 안 <dialog>; 취소·Esc·바깥 닫힘이면 false). close 이벤트가 안 오는 브라우저가 있어 버튼에서 바로 답함
   let dlgAnswer = null;
-  function askConfirm(title, body, okLabel, danger) {
+  function askConfirm(title, body, okLabel, danger, noLabel) {
     const d = $("confirmDlg");
     if (dlgAnswer) dlgAnswer(false);
     $("dlgTitle").textContent = title;
     $("dlgBody").textContent = body;
     $("dlgOk").textContent = okLabel;
+    $("dlgCancel").textContent = noLabel || "취소";
     $("dlgOk").classList.toggle("danger-fill", !!danger);
     return new Promise(res => {
       dlgAnswer = v => { dlgAnswer = null; if (d.open) d.close(); res(v); };
@@ -4503,7 +4510,7 @@ window.CocLive = (() => {
     if (m.ed !== "7") { setStatus("이 캐릭터 메이킹 링크는 " + m.ed + "판 시트용이에요. " + m.ed + "판 시트 페이지에서 열어 주세요.", true); return true; }
     const token = m.token, mode = m.mode === "a" ? "all" : "each";
     const have = mkFind(m);
-    if (have) { mkReopen(m, have); return true; }
+    if (have) { mkKeeperAsk(m, mkLocalKey(m), true, () => mkReopen(m, have)); return true; }
     const make = () => {
       const segs = m.segs;
       const dec = t => { try { return t ? unb64u(t) : null; } catch (e) { return null; } };
@@ -5129,20 +5136,37 @@ window.CocLive = (() => {
     setStatus("이 메이킹 링크로 만든 시트를 다시 열었어요." + (back ? " 키퍼 보드에도 다시 연결했어요." : m.t && liveOf(id) ? " 키퍼 보드에 실시간으로 연동 중이에요." : "") + " 한 장 더 만들려면 「새 캐릭터」를 누르세요.");
   }
   // 이 기기엔 시트가 없는데 이 탁에 올려 둔 내 시트가 서버에 있으면(실수로 지웠거나 잃어버림) 되찾을지 물어봄
+  // 키퍼가 메이킹 링크를 열면(확인하려고 눌러 보거나 「시트 열어 보기」) 빈 시트가 탁에 올라가던 것(2026-12-19):
+  // 키퍼면 먼저 묻고, 안 만든다고 하면 시트 없이 그 탁 키퍼 보드를 엶. k = 키퍼 키(키퍼가 아니면 "")
+  const mkLocalKey = m => { loadLiveTables(); return ((m.t && LIVE && liveTables.find(x => x.t === m.t)) || { k: "" }).k; };
+  async function mkKeeperAsk(m, k, have, go) {
+    if (!k) { go(); return; }
+    const tb = liveTables.find(x => x.t === m.t), name = m.title || (tb && tb.title) || "이름 없음";
+    setStatus("");
+    const yes = await askConfirm("「" + name + "」 탁의 키퍼예요", have
+      ? "이 탁에 올린 내 시트가 있어요. 그 시트를 열까요, 키퍼 보드를 열까요?"
+      : "플레이어에게 보내는 캐릭터 메이킹 링크예요. 이 탁에 올릴 내 캐릭터(KPC 등)를 만들까요? 아니면 시트를 만들지 않고 키퍼 보드를 열어요.", have ? "내 시트 열기" : "내 캐릭터 만들기", false, "키퍼 보드 열기");
+    if (yes) { go(); return; }
+    history.replaceState(null, "", location.pathname + location.search + "#board." + m.t + "." + k + (m.title ? "." + b64u(new TextEncoder().encode(m.title)) : ""));
+    liveBoardFromHash();
+  }
   function mkRecover(m, make) {
     setStatus("이 탁에 올린 내 시트가 있는지 확인하는 중…");
-    Promise.race([LIVE.listMine(m.t).catch(() => []), new Promise(r => setTimeout(() => r([]), 5000))]).then(async list => {
-      const x = list.filter(y => y.app === SHARE_APP && !book.chars[y.cid]).sort((a, b) => b.u - a.u)[0];
-      const name = x && ((x.c.prof && x.c.prof.name) || "이름 없음");
-      if (!x || !(await askConfirm("이 탁에 올렸던 시트를 되찾을까요?", "「" + name + "」이(가) 이 기기에는 없는데 서버에 남아 있어요(마지막 저장 " + fmtTime(x.at || x.u) + "). 「되찾기」를 누르면 그대로 불러와서 이어서 써요. 「취소」를 누르면 새 시트를 만들어요.", "되찾기"))) { make(); return; }
-      if (boardOpen) setBoard(false);
-      bookDropBlank();
-      const c = normalize(Object.assign({}, x.c, { id: x.cid }));
-      addChar(c);
-      liveConnect(c, m.t, m.title);
-      mkDone();
-      setStatus("「" + name + "」을(를) 되찾았어요. 키퍼 보드에도 다시 연결했어요.");
-    });
+    // 첫 연결이 5초를 넘기도 해서 넉넉히 기다림(그냥 만들면 되찾을 시트가 있는데 새 시트가 생김). 오프라인이면 안 기다림
+    const within = (p, no) => Promise.race([p.catch(() => no), new Promise(r => setTimeout(() => r(no), navigator.onLine === false ? 0 : 15000))]), local = mkLocalKey(m);
+    Promise.all([within(LIVE.listMine(m.t), []), local || within(LIVE.keeperKey(m.t), "")]).then(([list, k]) => mkKeeperAsk(m, k, false, () => mkRecoverFrom(m, make, list)));
+  }
+  async function mkRecoverFrom(m, make, list) {
+    const x = list.filter(y => y.app === SHARE_APP && !book.chars[y.cid]).sort((a, b) => b.u - a.u)[0];
+    const name = x && ((x.c.prof && x.c.prof.name) || "이름 없음");
+    if (!x || !(await askConfirm("이 탁에 올렸던 시트를 되찾을까요?", "「" + name + "」이(가) 이 기기에는 없는데 서버에 남아 있어요(마지막 저장 " + fmtTime(x.at || x.u) + "). 「되찾기」를 누르면 그대로 불러와서 이어서 써요. 「취소」를 누르면 새 시트를 만들어요.", "되찾기"))) { make(); return; }
+    if (boardOpen) setBoard(false);
+    bookDropBlank();
+    const c = normalize(Object.assign({}, x.c, { id: x.cid }));
+    addChar(c);
+    liveConnect(c, m.t, m.title);
+    mkDone();
+    setStatus("「" + name + "」을(를) 되찾았어요. 키퍼 보드에도 다시 연결했어요.");
   }
   // 받은 링크 열기 창: 탁 코드가 든 메이킹 링크면 「지금 시트를 이 탁에 연결」 버튼을 보여 줌
   function liveShareInput() {
