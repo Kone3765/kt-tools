@@ -320,15 +320,20 @@ window.CocLive = (() => {
       throw e;
     }
   }
-  // 내 시트를 보드에서 빼기(플레이어가 연동을 끊거나 시트를 지울 때)
-  async function dropMine(t, cid) {
-    if (!T_RE.test(t)) return;
+  // 이 탁에 내가 올려 둔 시트(이 기기에서 잃어버린 시트를 되찾을 때). 플레이어 쪽에선 서버의 시트를 지우지 않음 — 빼는 건 키퍼만
+  async function listMine(t) {
+    if (!T_RE.test(t)) return [];
     const { D, db, uid } = await init();
-    last.delete(t + "/" + cid);
-    known.delete(t + "/" + cid);
-    lastShare.delete(t + "/" + cid);
-    try { await D.remove(D.ref(db, "s/" + t + "/" + uid + "/" + cid)); } catch (e) {}
-    await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
+    const snap = await D.get(D.ref(db, "c/" + t + "/" + uid)), out = [];
+    snap.forEach(ch => {
+      const v = ch.val() || {};
+      let o = null;
+      try { o = JSON.parse(v.d); } catch (e) {}
+      if (!o || !o.c || typeof o.c !== "object") return;
+      if (v.img) o.c.prof = Object.assign({}, o.c.prof, { img: v.img });
+      out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: String(o.app || ""), c: o.c });
+    });
+    return out;
   }
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
@@ -525,7 +530,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, pushShare, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, pushShare, watchShares, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>

@@ -779,7 +779,7 @@ html.viewmode .gl-item { cursor: default; }
   <section class="guide" aria-labelledby="h-guide">
     <h2 id="h-guide">쓰는 법</h2>
     <ul>
-      <li class="live-only" hidden><b>실시간 키퍼 보드</b>: 키퍼가 보낸 메이킹 링크로 만든 시트는 고칠 때마다 키퍼 보드에 바로 올라가요. 시트 위 「키퍼 보드 실시간 연동」 띠에 상태가 보이고, 「연동 끊기」로 멈출 수 있어요. 다른 플레이어는 내 시트를 못 봐요(키퍼가 보드에서 「플레이어끼리 기능 보기」를 켜면 이름과 찍은 기능만 서로 보여요). 이미 있는 시트를 탁에 붙이려면 「받은 링크 열기」에 메이킹 링크를 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요.</li>
+      <li class="live-only" hidden><b>실시간 키퍼 보드</b>: 키퍼가 보낸 메이킹 링크로 만든 시트는 고칠 때마다 키퍼 보드에 바로 올라가요. 시트 위 「키퍼 보드 실시간 연동」 띠에 상태가 보이고, 「연동 멈추기」로 멈추고 「다시 연결」로 이을 수 있어요. 플레이어가 시트를 지우거나 연동을 멈춰도 키퍼 보드의 시트는 안 지워져요. 다른 플레이어는 내 시트를 못 봐요(키퍼가 보드에서 「플레이어끼리 기능 보기」를 켜면 이름과 찍은 기능만 서로 보여요). 이미 있는 시트를 탁에 붙이려면 「받은 링크 열기」에 메이킹 링크를 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요.</li>
       <li>캐릭터는 <b>이 브라우저에만</b> 저장돼요. 백업하거나 다른 기기로 옮기거나 키퍼에게 보낼 땐 「파일로 저장」한 JSON 파일을 쓰세요. 받은 사람은 「파일 불러오기」를 누르거나 파일을 이 창에 끌어다 놓으면 보라 시트는 보라로, 초록 시트는 초록으로 똑같이 열려요.</li>
       <li><b>보라 시트(일괄 굴리기)</b>는 「한꺼번에 굴리기」로만 능력치가 정해지고, 몇 회 굴려서 몇 회째 결과를 골랐는지(「4회 굴림 중 3회째 채택」)가 맨 위 띠와 이미지·파일 이름에 찍혀요. 파일을 열어 숫자를 고치면 「검증 실패」가 떠요. <b>초록 시트(개별 굴리기)</b>는 하나씩 다시 굴리거나 직접 입력할 수 있고, 직접 입력한 능력치엔 「직접」 표시가 붙어요.</li>
       <li>위의 탭으로 굴림 방식을 바꿀 수 있어요. 보라 → 초록은 바로 바뀌고, 초록 → 보라는 확인 창에서 능력치를 지우고 다시 굴려야 해요(보라에서 실수로 초록을 눌렀다면 능력치를 안 건드리고 다시 보라를 누르면 기록이 돌아와요). 「새 캐릭터」는 지금 탭의 방식으로 만들어져요.</li>
@@ -942,15 +942,20 @@ window.CocLive = (() => {
       throw e;
     }
   }
-  // 내 시트를 보드에서 빼기(플레이어가 연동을 끊거나 시트를 지울 때)
-  async function dropMine(t, cid) {
-    if (!T_RE.test(t)) return;
+  // 이 탁에 내가 올려 둔 시트(이 기기에서 잃어버린 시트를 되찾을 때). 플레이어 쪽에선 서버의 시트를 지우지 않음 — 빼는 건 키퍼만
+  async function listMine(t) {
+    if (!T_RE.test(t)) return [];
     const { D, db, uid } = await init();
-    last.delete(t + "/" + cid);
-    known.delete(t + "/" + cid);
-    lastShare.delete(t + "/" + cid);
-    try { await D.remove(D.ref(db, "s/" + t + "/" + uid + "/" + cid)); } catch (e) {}
-    await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
+    const snap = await D.get(D.ref(db, "c/" + t + "/" + uid)), out = [];
+    snap.forEach(ch => {
+      const v = ch.val() || {};
+      let o = null;
+      try { o = JSON.parse(v.d); } catch (e) {}
+      if (!o || !o.c || typeof o.c !== "object") return;
+      if (v.img) o.c.prof = Object.assign({}, o.c.prof, { img: v.img });
+      out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: String(o.app || ""), c: o.c });
+    });
+    return out;
   }
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
@@ -1147,7 +1152,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, pushShare, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, pushShare, watchShares, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
@@ -1357,7 +1362,7 @@ window.CocLive = (() => {
     clearTimeout(saveTimer);
     if (viewMode) return;
     liveAfterSave(); // 키퍼 보드에 연동한 시트면 서버로도(수정 시각을 먼저 올리고 저장, 전송은 잠시 뒤)
-    try { localStorage.setItem(STORE, JSON.stringify(book, (k, v) => (k === "_row" ? undefined : v))); }
+    try { bookStore(); } // 다른 탭이 저장한 것과 합쳐서 저장(sheet_live.js)
     catch (e) { saveErrAt = Date.now(); setStatus("이 브라우저에 저장하지 못했어요(저장 공간이 부족할 수 있어요). 「파일로 저장」으로 꼭 백업해 두세요.", true); }
   }
   function saveSoon() {
@@ -2659,10 +2664,11 @@ window.CocLive = (() => {
     if (!C || busy) return;
     const target = C;
     if (!(await askConfirm("「" + (C.prof.name || "이름 없음") + "」을(를) 지울까요?",
-      "이 브라우저에서 지워지고 되돌릴 수 없어요." + (liveMap[C.id] ? " 키퍼 보드에서도 빠져요." : "") + " 필요하면 먼저 「파일로 저장」으로 백업해 두세요.", "지우기", true))) return;
+      (liveMap[C.id] ? "이 브라우저에서 지워져요. 키퍼 보드에는 마지막 모습이 남고, 이 브라우저에서 메이킹 링크를 다시 열면 되찾을 수 있어요." : "이 브라우저에서 지워지고 되돌릴 수 없어요.") + " 필요하면 먼저 「파일로 저장」으로 백업해 두세요.", "지우기", true))) return;
     if (C !== target || busy) return;
     const gone = C.prof.name || "이름 없음";
     liveForget(C.id);
+    bookDeleted(C.id);
     delete book.chars[C.id];
     book.order = book.order.filter(id => id !== C.id);
     if (!book.order.length) addChar(blankChar("each"));
@@ -3825,41 +3831,39 @@ window.CocLive = (() => {
     if (!m) return false;
     if (m.ed !== "6") { setStatus("이 캐릭터 메이킹 링크는 " + m.ed + "판 시트용이에요. " + m.ed + "판 시트 페이지에서 열어 주세요.", true); return true; }
     const token = m.token, mode = m.mode === "a" ? "all" : "each";
-    let done = null;
-    try { done = JSON.parse(localStorage.getItem(STORE + ":mk") || "null"); } catch (e) {}
-    if (done && done.token === token && book.chars[done.id]) {
+    const have = mkFind(m);
+    if (have) { mkReopen(m, have); return true; }
+    const make = () => {
+      const segs = m.segs;
+      const dec = t => { try { return t ? unb64u(t) : null; } catch (e) { return null; } };
+      const bits = dec(segs[0]), sp = dec(segs[1]), house = mkHouse(segs[2]);
+      const c = blankChar(mode);
+      const labels = [];
+      const add = l => { if (l && !labels.some(x => norm(x) === norm(l))) labels.push(l); };
+      withChar(c, () => {
+        if (bits) SKILLS.forEach((s0, i) => { if (bits[i >> 3] & (1 << (i & 7))) add(recLabelOf(s0)); });
+        // 전문 분야: 계열 번호, 목록 번호(255면 길이+UTF-8 글자)
+        if (sp) for (let i = 0; i + 1 < sp.length;) {
+          const fi = sp[i++], si = sp[i++];
+          let text = null;
+          if (si === 255) { const n = sp[i++] || 0; text = new TextDecoder().decode(sp.slice(i, i + n)).trim(); i += n; }
+          else text = mkSpecList(fi)[si] || null;
+          if (text && fi < MK_FAMS.length) add(mkAddSpec(fi, text));
+        }
+      });
+      if (labels.length) c.rec = { title: m.title, note: "", skills: labels };
+      if (house) { c.house = house; if (house.jobf) c.jobFormula = house.jobf; }
+      c.mk = token;
+      bookDropBlank();
       if (boardOpen) setBoard(false);
-      openChar(done.id);
-      setStatus("이 메이킹 링크로 만든 시트를 다시 열었어요. 새로 하나 더 만들려면 「새 캐릭터」를 누르세요." + (m.t && liveMap[done.id] ? " 키퍼 보드에 실시간으로 연동 중이에요." : ""));
-      return true;
-    }
-    const segs = m.segs;
-    const dec = t => { try { return t ? unb64u(t) : null; } catch (e) { return null; } };
-    const bits = dec(segs[0]), sp = dec(segs[1]), house = mkHouse(segs[2]);
-    const c = blankChar(mode);
-    const labels = [];
-    const add = l => { if (l && !labels.some(x => norm(x) === norm(l))) labels.push(l); };
-    withChar(c, () => {
-      if (bits) SKILLS.forEach((s0, i) => { if (bits[i >> 3] & (1 << (i & 7))) add(recLabelOf(s0)); });
-      // 전문 분야: 계열 번호, 목록 번호(255면 길이+UTF-8 글자)
-      if (sp) for (let i = 0; i + 1 < sp.length;) {
-        const fi = sp[i++], si = sp[i++];
-        let text = null;
-        if (si === 255) { const n = sp[i++] || 0; text = new TextDecoder().decode(sp.slice(i, i + n)).trim(); i += n; }
-        else text = mkSpecList(fi)[si] || null;
-        if (text && fi < MK_FAMS.length) add(mkAddSpec(fi, text));
-      }
-    });
-    if (labels.length) c.rec = { title: m.title, note: "", skills: labels };
-    if (house) { c.house = house; if (house.jobf) c.jobFormula = house.jobf; }
-    c.mk = token;
-    saveNow();
-    if (boardOpen) setBoard(false);
-    addChar(c);
-    try { localStorage.setItem(STORE + ":mk", JSON.stringify({ token, id: c.id })); } catch (e) {}
-    const live = !!m.t && liveConnect(c, m.t, m.title);
-    setStatus("키퍼의 메이킹 링크로 새 " + (mode === "all" ? "일괄 굴리기" : "개별 굴리기") + " 시트를 만들었어요" + (labels.length ? " (★추천 " + labels.length + "개)" : "") + (house ? " · 위쪽 「키퍼 하우스룰」을 확인하세요" : "") + "." + (mode === "all" ? " 「한꺼번에 굴리기」로 능력치를 정하세요." : "") +
-      (live ? " 이 시트는 키퍼 보드에 실시간으로 올라가요." : m.t ? " (키퍼 보드 실시간 연동은 웹판 시트에서만 돼요 — 키퍼에게 웹판 링크를 받아 주세요.)" : ""));
+      addChar(c);
+      mkDone();
+      try { localStorage.setItem(STORE + ":mk", JSON.stringify({ token, id: c.id })); } catch (e) {}
+      const live = !!m.t && liveConnect(c, m.t, m.title);
+      setStatus("키퍼의 메이킹 링크로 새 " + (mode === "all" ? "일괄 굴리기" : "개별 굴리기") + " 시트를 만들었어요" + (labels.length ? " (★추천 " + labels.length + "개)" : "") + (house ? " · 위쪽 「키퍼 하우스룰」을 확인하세요" : "") + "." + (mode === "all" ? " 「한꺼번에 굴리기」로 능력치를 정하세요." : "") +
+        (live ? " 이 시트는 키퍼 보드에 실시간으로 올라가요." : m.t ? " (키퍼 보드 실시간 연동은 웹판 시트에서만 돼요 — 키퍼에게 웹판 링크를 받아 주세요.)" : ""));
+    };
+    if (m.t && LIVE) mkRecover(m, make); else make();
     return true;
   }
 
@@ -3893,11 +3897,119 @@ window.CocLive = (() => {
   const liveED = SHARE_APP === "coc7-chara-sheet" ? "7" : "6";
   const liveClock = t => { const d = new Date(t), p = x => String(x).padStart(2, "0"); return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); };
   const liveTitleOf = seg => { try { return seg ? new TextDecoder().decode(unb64u(seg)).replace(/[\u0000-\u001f]/g, "").trim().slice(0, 40) : ""; } catch (e) { return ""; } };
-  try {
-    const x = JSON.parse(localStorage.getItem(LIVE_MAP_KEY) || "{}");
-    if (x && typeof x === "object") Object.entries(x).forEach(([id, v]) => { if (v && LIVE_T_RE.test(v.t)) liveMap[id] = { t: v.t, title: String(v.title || "").slice(0, 40) }; });
-  } catch (e) {}
-  function saveLiveMap() { try { localStorage.setItem(LIVE_MAP_KEY, JSON.stringify(liveMap)); } catch (e) {} }
+  // 연동 목록 { 캐릭터 id: { t: 탁, title, off: 플레이어가 멈춤 } }. 탭이 여러 개여도 서로 안 덮어쓰게 저장소를 새로 읽고 한 칸만 바꿈
+  function readLiveMap() {
+    const out = {};
+    try {
+      const x = JSON.parse(localStorage.getItem(LIVE_MAP_KEY) || "{}");
+      if (x && typeof x === "object") Object.entries(x).forEach(([id, v]) => { if (v && LIVE_T_RE.test(v.t)) { out[id] = { t: v.t, title: String(v.title || "").slice(0, 40) }; if (v.off) out[id].off = true; } });
+    } catch (e) {}
+    return out;
+  }
+  liveMap = readLiveMap();
+  function setLive(id, v) {
+    liveMap = readLiveMap();
+    if (v) liveMap[id] = v; else delete liveMap[id];
+    try { localStorage.setItem(LIVE_MAP_KEY, JSON.stringify(liveMap)); } catch (e) {}
+  }
+  const liveOf = id => (liveMap[id] && !liveMap[id].off ? liveMap[id] : null); // 지금 보내는 중인 것만
+
+  // ---- 시트 저장(6판·7판 같이 씀): 같은 브라우저에 탭이 여러 개여도 서로의 시트를 안 지움 ----
+  // 예전엔 탭마다 자기가 아는 목록을 통째로 저장해서, 먼저 열려 있던 탭이 닫힐 때 다른 탭에서 새로 만든 시트가 사라졌음(2026-12-18).
+  // 저장할 때 저장소가 바뀌어 있으면 먼저 합침: 여기 없는 시트는 들여오고, 다른 탭만 고친 시트는 그쪽 걸 쓰고, 둘 다 고쳤으면 이 탭 걸 씀.
+  // 빼는 건 지웠다는 표시(<저장소>:del, {id, at})가 있을 때만.
+  var bookBase = {}, bookRaw = null, bookGone = new Set(), bookBlank = null;
+  const bookStr = c => JSON.stringify(c, (k, v) => (k === "_row" ? undefined : v));
+  const bookDel = () => { try { const d = JSON.parse(localStorage.getItem(STORE + ":del") || "[]"); return Array.isArray(d) ? d.filter(x => x && x.id) : []; } catch (e) { return []; } };
+  const bookSetDel = d => { try { localStorage.setItem(STORE + ":del", JSON.stringify(d.slice(-50))); } catch (e) {} };
+  // loadBook 바로 뒤
+  function bookMark() {
+    bookRaw = localStorage.getItem(STORE);
+    let b = null;
+    try { b = JSON.parse(bookRaw); } catch (e) {}
+    bookRaw0 = book.order.length > 0;
+    book.order.forEach(id => { bookBase[id] = { st: b && b.chars && b.chars[id] ? JSON.stringify(b.chars[id]) : "", mem: bookStr(book.chars[id]), seen: Date.now() }; });
+  }
+  function bookMerge(raw) {
+    const r = { changed: false, cur: false, gone: [] };
+    let b = null;
+    try { b = JSON.parse(raw); } catch (e) {}
+    if (!b || !b.chars || typeof b.chars !== "object") return r;
+    const hit = id => { r.changed = true; if (C && C.id === id) r.cur = true; };
+    const del = new Map(bookDel().map(d => [d.id, Number(d.at) || 0]));
+    Object.keys(book.chars).forEach(id => {
+      if (!del.has(id) || !bookBase[id] || del.get(id) <= bookBase[id].seen) return;
+      r.gone.push(id);
+      delete book.chars[id];
+      delete bookBase[id];
+      book.order = book.order.filter(x => x !== id);
+      bookGone.add(id);
+      hit(id);
+    });
+    new Set([...(Array.isArray(b.order) ? b.order : []), ...Object.keys(b.chars)]).forEach(id => {
+      const there = b.chars[id], mine = book.chars[id], base = bookBase[id];
+      if (!there || typeof there !== "object" || (!mine && bookGone.has(id))) return;
+      const st = JSON.stringify(there);
+      if (mine && (!base || st === base.st || bookStr(mine) !== base.mem)) return;
+      book.chars[id] = normalize(there);
+      if (!book.order.includes(id)) book.order.push(id);
+      bookBase[id] = { st, mem: bookStr(book.chars[id]), seen: base ? base.seen : Date.now() };
+      if (liveSeen[id] !== undefined) liveSeen[id] = liveSnap(book.chars[id]);
+      hit(id);
+    });
+    return r;
+  }
+  // saveNow가 부름(저장 실패하면 던짐)
+  function bookStore() {
+    const raw = localStorage.getItem(STORE), r = raw && raw !== bookRaw ? bookMerge(raw) : null;
+    const strs = new Map(book.order.filter(id => book.chars[id]).map(id => [id, bookStr(book.chars[id])]));
+    const out = '{"order":' + JSON.stringify([...strs.keys()]) + ',"chars":{' + [...strs].map(([id, s]) => JSON.stringify(id) + ":" + s).join(",") + '},"current":' + JSON.stringify(book.current || null) + "}";
+    if (out !== raw) localStorage.setItem(STORE, out);
+    bookRaw = out;
+    const now = Date.now(), next = {};
+    strs.forEach((s, id) => { next[id] = { st: s, mem: s, seen: bookBase[id] ? bookBase[id].seen : now }; });
+    bookBase = next;
+    bookGone.clear();
+    const del = bookDel(), keep = del.filter(d => !strs.has(d.id)); // 되살린 시트는 지웠다는 표시를 뗌
+    if (keep.length !== del.length) bookSetDel(keep);
+    if (r && r.changed) setTimeout(() => bookRefresh(r), 0);
+  }
+  // 이 탭에서 지울 때(목록에서 빼기 전에)
+  function bookDeleted(id) { bookGone.add(id); bookSetDel(bookDel().filter(d => d.id !== id).concat({ id, at: Date.now() })); }
+  // 다른 탭의 변경을 화면에 반영
+  function bookRefresh(r) {
+    if (viewMode) return;
+    if (busy) { setTimeout(() => bookRefresh(r), 600); return; }
+    if (r.cur) {
+      const id = C && book.chars[C.id] ? C.id : book.order[book.order.length - 1];
+      if (id) openChar(id); else addChar(blankChar("each"));
+      if (boardOpen) { $("sheet").hidden = true; document.documentElement.setAttribute("data-mode", "each"); }
+      if (r.gone.length) setStatus("다른 탭에서 지운 캐릭터를 이 탭에서도 뺐어요.");
+    } else paintCharList();
+    if (boardOpen) paintBoard();
+  }
+  window.addEventListener("storage", ev => {
+    if (viewMode) return;
+    if (ev.key === LIVE_MAP_KEY) {
+      liveMap = readLiveMap();
+      Object.keys(liveMap).forEach(id => { if (liveSeen[id] === undefined && book.chars[id]) liveSeen[id] = liveSnap(book.chars[id]); });
+      if (C) paintLive();
+      return;
+    }
+    if (ev.key !== STORE && ev.key !== STORE + ":del") return;
+    const raw = localStorage.getItem(STORE);
+    if (!raw || (ev.key === STORE && raw === bookRaw)) return;
+    const r = bookMerge(raw);
+    bookRaw = raw;
+    if (r.changed) bookRefresh(r);
+  });
+  // 처음 온 사람에게 자동으로 만들어 준 빈 시트: 손 안 댔으면 링크로 시트를 만들거나 되찾을 때 치움
+  function bookDropBlank() {
+    const id = bookBlank && bookBlank.id, c = id && book.chars[id];
+    if (c && liveSnap(c) === bookBlank.snap && !liveMap[id]) { bookDeleted(id); delete book.chars[id]; book.order = book.order.filter(x => x !== id); }
+    bookBlank = null;
+  }
+
   function loadLiveTables() {
     try {
       const x = JSON.parse(localStorage.getItem(LIVE_TABLES_KEY) || "[]");
@@ -3906,11 +4018,11 @@ window.CocLive = (() => {
   }
   function saveLiveTables(gone) {
     try { localStorage.setItem(LIVE_TABLES_KEY, JSON.stringify(liveTables)); } catch (e) {}
-    if (gone) liveTablesGone.add(gone);
+    if (gone) { liveTablesGone.add(gone); liveTablesBack.delete(gone); }
     liveSyncTables();
   }
   loadLiveTables();
-  var liveAcct = null, liveBackupTimer = null, liveBackupAt = 0, liveBackupErr = "", liveTablesGone = new Set();
+  var liveAcct = null, liveBackupTimer = null, liveBackupAt = 0, liveBackupErr = "", liveTablesGone = new Set(), liveTablesBack = new Set();
   function liveEnsureConn() {
     if (!LIVE || liveConnFrom) return;
     liveConnFrom = Date.now();
@@ -3945,7 +4057,7 @@ window.CocLive = (() => {
   function liveAfterSave() {
     if (!LIVE || viewMode || !liveMap) return;
     if (liveAcct && liveAcct.google) { liveTouch(); clearTimeout(liveBackupTimer); liveBackupTimer = setTimeout(liveBackupAll, 1500); }
-    if (!Object.keys(liveMap).length) return;
+    if (!Object.keys(liveMap).some(liveOf)) return;
     liveTouch();
     clearTimeout(livePushTimer);
     livePushTimer = setTimeout(livePushAll, 600);
@@ -3953,7 +4065,7 @@ window.CocLive = (() => {
   function livePushAll() {
     Object.entries(liveMap).forEach(([id, v]) => {
       const c = book.chars[id];
-      if (!c) return;
+      if (!c || v.off) return;
       const s = liveSent[id] || (liveSent[id] = {});
       s.busy = true;
       const slow = setTimeout(() => { if (s.busy) paintLive(); }, 400);
@@ -3982,34 +4094,34 @@ window.CocLive = (() => {
   function liveConnect(c, t, title) {
     if (!LIVE || !c || !LIVE_T_RE.test(t)) return false;
     const old = liveMap[c.id];
-    liveMap[c.id] = { t, title: String(title || "").slice(0, 40) };
-    if (old && old.t !== t) liveStopShare(old.t);
+    setLive(c.id, { t, title: String(title || "").slice(0, 40) });
+    if (old && old.t !== t) { liveStopGrow(c.id); liveStopShare(old.t); }
     liveSeen[c.id] = liveSnap(c);
     if (!c.updatedAt) c.updatedAt = Date.now();
-    saveLiveMap();
     liveEnsureConn();
     livePushAll();
     paintLive();
     return true;
   }
-  // 시트를 지우면 키퍼 보드에서도 뺌
+  // 시트를 지울 때: 보내기만 그만둠. 키퍼 보드의 시트는 플레이어 쪽에서 절대 안 지움(실수로 지워지던 문제, 2026-12-18 사용자 제보) — 빼는 건 키퍼
   function liveForget(id) {
     const v = liveMap[id];
     if (!v) return;
-    delete liveMap[id];
+    setLive(id, null);
     delete liveSent[id];
     liveStopGrow(id);
     liveStopShare(v.t);
-    saveLiveMap();
-    if (LIVE) LIVE.dropMine(v.t, id).catch(() => {});
   }
   async function liveDisconnect() {
-    if (!C || !liveMap[C.id] || busy) return;
-    const target = C;
-    if (!(await askConfirm("키퍼 보드 연동을 끊을까요?", "이 시트는 이제 키퍼 보드로 안 가고, 키퍼 보드에서도 빠져요(키퍼가 이미 잠근 탁이면 마지막 상태는 키퍼 보드에 남아요). 이 브라우저의 시트는 그대로예요. 다시 연결하거나 다른 키퍼 탁에 데려가려면 그 메이킹 링크를 「받은 링크 열기」에 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요.", "연동 끊기", true))) return;
-    liveForget(target.id);
+    if (!C || !liveOf(C.id) || busy) return;
+    const target = C, v = liveMap[C.id];
+    if (!(await askConfirm("키퍼 보드 연동을 멈출까요?", "이제부터 고친 내용이 키퍼 보드로 안 가요. 키퍼 보드에는 지금까지의 시트가 그대로 남고, 이 시트도 그대로예요. 잘못 눌렀으면 시트 위 「다시 연결」을 누르면 돼요.", "연동 멈추기"))) return;
+    setLive(target.id, { t: v.t, title: v.title, off: true });
+    delete liveSent[target.id];
+    liveStopGrow(target.id);
+    liveStopShare(v.t);
     paintLive();
-    setStatus("키퍼 보드 연동을 끊었어요.");
+    setStatus("키퍼 보드 연동을 멈췄어요. 「다시 연결」을 누르면 이어져요.");
   }
   function paintLive() {
     const box = $("liveBox");
@@ -4018,6 +4130,17 @@ window.CocLive = (() => {
     const v = LIVE && C && !viewMode ? liveMap[C.id] : null;
     if (!v) { box.hidden = true; return; }
     box.hidden = false;
+    if (v.off) {
+      const h = document.createElement("div");
+      h.className = "rb-head";
+      const again = Object.assign(document.createElement("button"), { type: "button", className: "btn small primary", textContent: "다시 연결" });
+      again.addEventListener("click", () => { if (C && liveMap[C.id]) { liveConnect(C, liveMap[C.id].t, liveMap[C.id].title); setStatus("키퍼 보드에 다시 연결했어요."); } });
+      const hide = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "이 안내 지우기" });
+      hide.addEventListener("click", () => { if (C) { liveForget(C.id); paintLive(); } });
+      h.append(Object.assign(document.createElement("b"), { textContent: "키퍼 보드 연동 멈춤" + (v.title ? " · " + v.title : "") }), mkSpan("live-st bad", "○ 고친 내용이 키퍼 보드로 안 가고 있어요"), again, hide);
+      box.replaceChildren(h);
+      return;
+    }
     const s = liveSent[C.id] || {};
     const head = document.createElement("div");
     head.className = "rb-head";
@@ -4025,7 +4148,7 @@ window.CocLive = (() => {
     const bad = !!s.err || !!s.stale || liveOffline();
     const text = s.err ? "⚠ " + s.err : liveOffline() ? "○ 오프라인 — 다시 연결되면 보내요" : s.busy ? "보내는 중…" : s.stale ? "⚠ 다른 탭·창에서 더 최근에 고친 내용이 키퍼 보드에 있어요 — 이 탭은 새로 고침(F5)한 뒤 고쳐 주세요" : s.at ? "● 키퍼 보드에 올라가 있어요 · " + liveClock(s.at) : "연결 중…";
     head.appendChild(mkSpan("live-st" + (bad ? " bad" : ""), text));
-    const off = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "연동 끊기" });
+    const off = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "연동 멈추기" });
     off.addEventListener("click", liveDisconnect);
     head.appendChild(off);
     const parts = [head, mkSpan("", "시트를 고치면 키퍼 보드에 바로 반영돼요. " + ((liveShare[v.t] || {}).on ? "키퍼가 「플레이어끼리 기능 보기」를 켜서, 같은 탁 플레이어에게 이름과 찍은 기능·수치만 보여요(고치진 못해요)." : "다른 플레이어는 이 시트를 볼 수 없어요."))];
@@ -4070,14 +4193,14 @@ window.CocLive = (() => {
   // 그 탁에 붙은 시트가 더 없으면 그만 봄
   function liveStopShare(t) {
     const w = liveShare[t];
-    if (!w || Object.values(liveMap).some(v => v.t === t)) return;
+    if (!w || Object.values(liveMap).some(v => v.t === t && !v.off)) return;
     if (w.off) w.off();
     if (w.offList) w.offList();
     delete liveShare[t];
   }
   function paintLiveShare() {
     let box = $("liveShareBox");
-    const v = LIVE && C && !viewMode ? liveMap[C.id] : null, w = v && liveShare[v.t];
+    const v = LIVE && C && !viewMode ? liveOf(C.id) : null, w = v && liveShare[v.t];
     if (!w || !w.on) { if (box) box.hidden = true; return; }
     if (!box) {
       box = document.createElement("details");
@@ -4160,7 +4283,7 @@ window.CocLive = (() => {
   const liveBoardLink = tb => liveSheetBase() + "#board." + tb.t + "." + tb.k + (tb.title ? "." + b64u(new TextEncoder().encode(tb.title)) : "");
   async function liveRemoveRow(e, c) {
     if (!LIVE || busy) return;
-    if (!(await askConfirm("「" + (c.prof.name || "이름 없음") + "」을(를) 이 탁에서 뺄까요?", "서버에서 지워요. 플레이어가 시트를 다시 고치면 다시 나타나요 — 아예 빼려면 플레이어에게 시트 위 「연동 끊기」를 눌러 달라고 하세요.", "빼기", true))) return;
+    if (!(await askConfirm("「" + (c.prof.name || "이름 없음") + "」을(를) 이 탁에서 뺄까요?", "서버에서 지워요. 플레이어가 시트를 다시 고치면 다시 나타나요 — 아예 빼려면 플레이어에게 시트 위 「연동 멈추기」를 눌러 달라고 하세요.", "빼기", true))) return;
     LIVE.dropChar(e.t, e.uid, e.cid).then(() => setStatus("탁에서 뺐어요."), err => setStatus("빼지 못했어요 — " + LIVE.why(err), true));
   }
   function paintBoardViews() {
@@ -4246,6 +4369,8 @@ window.CocLive = (() => {
     const i = liveTables.findIndex(x => x.t === m[1]);
     if (i >= 0) { liveTables[i].k = m[2]; if (title) liveTables[i].title = title; }
     else liveTables.push({ t: m[1], k: m[2], title, at: Date.now() });
+    liveTablesBack.add(m[1]); // 「목록에서 빼기」 했던 탁도 링크로 열면 다시 넣음
+    liveTablesGone.delete(m[1]);
     saveLiveTables();
     boardView = m[1];
     boardTab = "all";
@@ -4263,6 +4388,40 @@ window.CocLive = (() => {
     m = hash.match(MK2_RE);
     if (m) { const segs = m[5].split(".").slice(1); return { token: m[1], t: m[2], ed: m[3], mode: m[4], segs, title: liveTitleOf(segs[3]) }; }
     return null;
+  }
+  // 메이킹 링크를 다시 열었을 때: 그 링크로 만든 시트, 없으면 그 탁에 붙은 시트를 찾음(마지막 링크 하나만 기억하던 걸 고침)
+  function mkFind(m) {
+    let done = null;
+    try { done = JSON.parse(localStorage.getItem(STORE + ":mk") || "null"); } catch (e) {}
+    if (done && done.token === m.token && book.chars[done.id]) return done.id;
+    const last = ids => ids.sort((a, b) => (book.chars[b].updatedAt || 0) - (book.chars[a].updatedAt || 0))[0] || "";
+    return last(book.order.filter(id => book.chars[id].mk === m.token)) || (m.t ? last(book.order.filter(id => liveMap[id] && liveMap[id].t === m.t)) : "");
+  }
+  // 주소의 #mk… 를 지움: 새로 고침할 때마다 링크를 다시 연 걸로 치지 않게
+  const mkDone = () => { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} };
+  function mkReopen(m, id) {
+    if (boardOpen) setBoard(false);
+    openChar(id);
+    // 멈췄거나 연동이 빠졌던 시트면 다시 이어 줌(다른 탁으로 옮긴 시트는 그대로 둠)
+    const back = !!(m.t && LIVE && !liveOf(id) && (!liveMap[id] || liveMap[id].t === m.t) && liveConnect(book.chars[id], m.t, m.title));
+    mkDone();
+    setStatus("이 메이킹 링크로 만든 시트를 다시 열었어요." + (back ? " 키퍼 보드에도 다시 연결했어요." : m.t && liveOf(id) ? " 키퍼 보드에 실시간으로 연동 중이에요." : "") + " 한 장 더 만들려면 「새 캐릭터」를 누르세요.");
+  }
+  // 이 기기엔 시트가 없는데 이 탁에 올려 둔 내 시트가 서버에 있으면(실수로 지웠거나 잃어버림) 되찾을지 물어봄
+  function mkRecover(m, make) {
+    setStatus("이 탁에 올린 내 시트가 있는지 확인하는 중…");
+    Promise.race([LIVE.listMine(m.t).catch(() => []), new Promise(r => setTimeout(() => r([]), 5000))]).then(async list => {
+      const x = list.filter(y => y.app === SHARE_APP && !book.chars[y.cid]).sort((a, b) => b.u - a.u)[0];
+      const name = x && ((x.c.prof && x.c.prof.name) || "이름 없음");
+      if (!x || !(await askConfirm("이 탁에 올렸던 시트를 되찾을까요?", "「" + name + "」이(가) 이 기기에는 없는데 서버에 남아 있어요(마지막 저장 " + fmtTime(x.at || x.u) + "). 「되찾기」를 누르면 그대로 불러와서 이어서 써요. 「취소」를 누르면 새 시트를 만들어요.", "되찾기"))) { make(); return; }
+      if (boardOpen) setBoard(false);
+      bookDropBlank();
+      const c = normalize(Object.assign({}, x.c, { id: x.cid }));
+      addChar(c);
+      liveConnect(c, m.t, m.title);
+      mkDone();
+      setStatus("「" + name + "」을(를) 되찾았어요. 키퍼 보드에도 다시 연결했어요.");
+    });
   }
   // 받은 링크 열기 창: 탁 코드가 든 메이킹 링크면 「지금 시트를 이 탁에 연결」 버튼을 보여 줌
   function liveShareInput() {
@@ -4475,7 +4634,7 @@ window.CocLive = (() => {
   // 플레이어: 받은 성장 체크를 시트에 찍음
   var liveGrowWatch = {};
   function liveWatchGrowFor(id) {
-    const v = liveMap[id];
+    const v = liveOf(id);
     if (!LIVE || !v) return;
     const w = liveGrowWatch[id];
     if (w && w.t === v.t && !w.err) return;
@@ -4548,7 +4707,8 @@ window.CocLive = (() => {
     if (!LIVE || !liveAcct || !liveAcct.google) return;
     LIVE.loadAcctTables().then(remote => {
       remote = remote && typeof remote === "object" ? remote : {};
-      const gone = new Set([...(Array.isArray(remote.gone) ? remote.gone : []), ...liveTablesGone]);
+      const gone = new Set([...(Array.isArray(remote.gone) ? remote.gone : []), ...liveTablesGone].filter(x => !liveTablesBack.has(x)));
+      loadLiveTables();
       const byT = new Map();
       [...(Array.isArray(remote.list) ? remote.list : []), ...liveTables].forEach(o => {
         if (!o || !LIVE_T_RE.test(o.t) || !LIVE_K_RE.test(o.k) || gone.has(o.t)) return;
@@ -4639,7 +4799,7 @@ window.CocLive = (() => {
     try { img = await LIVE.backupImg(x.cid); } catch (e) {}
     const c = normalize(Object.assign({}, x.c, { id: x.cid }));
     c.prof.img = img || "";
-    saveNow();
+    if (!overwrite) bookDropBlank();
     book.chars[c.id] = c;
     if (!book.order.includes(c.id)) book.order.push(c.id);
     if (boardOpen) setBoard(false);
@@ -4653,25 +4813,12 @@ window.CocLive = (() => {
     LIVE.dropBackup(x.cid).then(() => { setStatus("「" + name + "」 백업을 계정에서 지웠어요."); openAcctDlg(); }, e => setStatus("지우지 못했어요 — " + LIVE.why(e), true));
   }
 
-  // 「내 캐릭터」 목록에서 지운 캐릭터: 이 탭이 들고 있는 옛 book에서도 빼야 나중 저장 때 되살아나지 않음(<저장소>:del 알림)
-  window.addEventListener("storage", ev => {
-    if (ev.key !== STORE + ":del" || viewMode) return;
-    let list = [];
-    try { list = JSON.parse(ev.newValue || "[]"); } catch (e) {}
-    const gone = (Array.isArray(list) ? list : []).map(d => d && d.id).filter(id => id && book.chars[id]);
-    if (!gone.length) return;
-    gone.forEach(id => { delete book.chars[id]; book.order = book.order.filter(x => x !== id); delete liveMap[id]; delete liveSent[id]; liveStopGrow(id); });
-    if (C && !book.chars[C.id]) { if (book.order.length) openChar(book.order[book.order.length - 1]); else addChar(blankChar("each")); }
-    else saveNow();
-    paintCharList();
-    setStatus("「내 캐릭터」 목록에서 지운 캐릭터를 이 탭에서도 뺐어요.");
-  });
   // 메이킹 링크 페이지(다른 탭)에서 새 탁을 만들면 열려 있는 보드에도 바로 탭이 생김(로그인했으면 계정 탁 목록에도)
   window.addEventListener("storage", ev => { if (ev.key === LIVE_TABLES_KEY && LIVE) { loadLiveTables(); liveSyncTables(); if (boardOpen) { liveWatchAll(); paintBoard(); } } });
   // 시작할 때: 연동 중인 시트가 있으면 연결하고 한 번 보냄(꺼져 있는 동안 고친 것까지)
   // 「내 캐릭터」 목록(웹판 index.html)에서 왔을 때: #open.<캐릭터 id> → 그 시트 열기, #new → 새 시트,
   // #restore.<캐릭터 id> → 계정에만 있는 캐릭터를 이 기기로 불러와서 열기(계정 상태를 알게 되면 onAccount에서)
-  var liveRestorePending = "";
+  var liveRestorePending = "", bookRaw0; // bookRaw0: 이 페이지를 열 때 저장된 시트가 있었는지
   function liveOpenHash() {
     const clear = () => { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} };
     const m = location.hash.match(/^#open\.([A-Za-z0-9_-]{1,40})$/), r = location.hash.match(/^#restore\.([A-Za-z0-9_-]{1,40})$/);
@@ -4684,12 +4831,14 @@ window.CocLive = (() => {
       else if (!LIVE) setStatus("계정에서 불러오기는 웹판에서만 돼요.", true);
       else { liveRestorePending = r[1]; setStatus("계정에서 캐릭터를 불러오는 중…"); }
     } else if (location.hash === "#new") {
+      bookDropBlank();
       addChar(blankChar("each"));
       setStatus("새 캐릭터 시트를 만들었어요. 위의 탭에서 개별 굴리기·일괄 굴리기를 고를 수 있어요.");
       clear();
     }
   }
   function liveStart() {
+    if (book.order.length === 1 && C && !bookRaw0) bookBlank = { id: C.id, snap: liveSnap(C) };
     liveOpenHash();
     if (!LIVE) return;
     document.querySelectorAll(".live-only").forEach(el => { el.hidden = false; });
@@ -4703,7 +4852,7 @@ window.CocLive = (() => {
     }
     // 없는 캐릭터를 여기서 지우진 않음: 같은 브라우저의 옛 탭(낡은 book)이 연동 목록을 잘라 버릴 수 있어서. 시트를 지울 땐 liveForget이 뺌
     Object.keys(liveMap).forEach(id => { if (book.chars[id]) liveSeen[id] = liveSnap(book.chars[id]); });
-    if (Object.keys(liveMap).length) { liveEnsureConn(); livePushAll(); }
+    if (Object.keys(liveMap).some(liveOf)) { liveEnsureConn(); livePushAll(); }
     const ul = document.querySelector(".guide ul");
     if (ul && !$("acctGuide")) {
       const li = document.createElement("li");
@@ -4738,6 +4887,7 @@ window.CocLive = (() => {
 
   // ===== 시작 =====
   loadBook();
+  bookMark();
   if (book.current) openChar(book.current);
   else addChar(blankChar("each"));
   liveStart();
