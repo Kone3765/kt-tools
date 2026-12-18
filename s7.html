@@ -285,6 +285,8 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 .nlabel.hasnote { text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 3px; cursor: help; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .nlabel.hasnote::after { content: "?"; display: inline-grid; place-items: center; width: 13px; height: 13px; margin-left: 3px; border-radius: 50%; font-size: 9.5px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); vertical-align: 2px; text-decoration: none; }
 .tip { position: fixed; z-index: 50; max-width: 360px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); padding: 10px 12px 11px; font-size: 13px; line-height: 1.55; pointer-events: none; }
+/* 화면보다 긴 설명(휴대폰의 재력 표)은 안에서 스크롤 */
+.tip.long { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; }
 .tip b { display: block; font-family: var(--font-display); font-size: 14.5px; margin-bottom: 4px; }
 .tip ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
 .tip li.sub { list-style: none; margin-left: -4px; color: var(--muted); }
@@ -537,6 +539,8 @@ html.viewmode .gl-item { cursor: default; }
 .statusbox .flags { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; padding: 8px 10px; }
 .statusbox .flags label { display: inline-flex; align-items: center; gap: 5px; }
 .moneybox .sel { width: auto; height: 30px; font-size: 13px; }
+.moneybox .won { display: block; font-family: var(--font-body); font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.won-note { margin: 0; padding: 6px 10px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 /* 배경 */
 .backgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
 .backgrid textarea.fi { min-height: 4.2em; }
@@ -744,6 +748,7 @@ html.viewmode .gl-item { cursor: default; }
             <thead><tr><th scope="col">재력에 따른 돈</th><th scope="col" class="num" colspan="2"><select class="sel" id="moneyEra" aria-label="돈 표 시대"><option value="1920s">1920년대 표</option><option value="modern">현대 표</option></select></th></tr></thead>
             <tbody id="moneyBody"></tbody>
           </table>
+          <p class="won-note" id="moneyNote"></p>
         </div>
       </section>
     </div>
@@ -2309,14 +2314,19 @@ window.CocLive = (() => {
         [10, 49, "보통", "적당히 안락하게 하루 세 끼, 가끔 호사도 누려요. 숙소: 보통 집·아파트(임대나 소유), 중간 가격 호텔. 여행: 평범한 수단(일등석은 못 탐), 현대라면 쓸만한 자동차."],
         [50, 89, "부유", "호사와 사치가 가능해요. 숙소: 큰 집, 고용인이 있을 수도 있고 시골·해외에 집이 하나 더 있을 수도. 고급 호텔. 여행: 일등석, 비싼 자동차."],
         [90, 98, "자산가", "굉장한 사치와 안락을 누려요. 숙소: 고용인을 여럿 둔 호화 저택, 시골과 해외에도 집. 최고급 호텔. 여행: 일등석, 현대라면 고급 자동차 여러 대."],
-        [99, 99, "갑부", "표 2(p.47)의 맨 위 등급 — 현금 1920년대 $50,000 / 현대 $1백만, 자산 $5백만+ / $1억+."]
+        [99, 99, "갑부", "세계에서 손꼽히는 부자. 돈이 문제가 되지 않아요."]
       ];
       const cur = LV.find(l => t >= l[0] && t <= l[1]);
       const o = OCC_BY_KEY[C.occ];
+      // 현대 표를 원화로: 현금 · 자산 · 하루 소비 수준
+      const won = l => {
+        const r = D7.money.modern.find(x => x.level === l[2]), span = (mult, fix) => (!mult ? (wonOf(fix, "modern") || fix).replace("약 ", "") : wonText(l[0] * mult * WON_RATE).replace(" 원", "") + "~" + wonText(l[1] * mult * WON_RATE));
+        return r ? " [현금 " + span(r.cash_mult, r.cash) + " · 자산 " + span(r.assets_mult, r.assets) + " · 하루 " + span(0, r.spending_level) + "]" : "";
+      };
       return {
         title: "재력 · 생활 수준 (p.36·46·47)",
-        lines: LV.map(l => (l === cur ? "> " : "") + "재력 " + (l[0] === l[1] ? l[0] : l[0] + "~" + l[1]) + " " + l[2] + ": " + l[3])
-          .concat(["- 생활 수준에 맞게 쓰면 숙박·음식·여행비를 따로 계산하지 않아요.", "- 재력은 직업 기능 점수로만 올리고(관심 기능 점수는 못 씀), 직업의 재력 범위 안에서 정해요.", "- 판정에 성공해도 향상 표시를 하지 않아요. 첫인상엔 외모 대신 쓸 수 있어요."]),
+        lines: LV.map(l => (l === cur ? "> " : "") + "재력 " + (l[0] === l[1] ? l[0] : l[0] + "~" + l[1]) + " " + l[2] + ": " + l[3] + won(l))
+          .concat(["- 생활 수준에 맞게 쓰면 숙박·음식·여행비를 따로 계산하지 않아요.", "- 재력은 직업 기능 점수로만 올리고(관심 기능 점수는 못 씀), 직업의 재력 범위 안에서 정해요.", "- 판정에 성공해도 향상 표시를 하지 않아요. 첫인상엔 외모 대신 쓸 수 있어요.", "- [ ]는 현대 표(p.47)를 한국 원으로 바꾼 것. 「하루」(소비 수준)보다 적게 쓰는 돈은 현금에서 안 깎아요. " + WON_NOTE]),
         now: "지금 재력 " + t + (cur ? " · " + cur[2] : "") + (o ? " · 직업 범위 " + o.credit[0] + "~" + o.credit[1] : "")
       };
     },
@@ -2371,7 +2381,11 @@ window.CocLive = (() => {
     tip.replaceChildren(b, ul);
     if (n.now) { const now = document.createElement("p"); now.className = "now"; now.textContent = n.now; tip.appendChild(now); }
     tip.style.maxWidth = Math.min(420, innerWidth - 32) + "px";
+    tip.style.left = "0"; // 지난 위치 때문에 폭이 좁게 재어지지 않게
+    tip.classList.remove("long");
     tip.hidden = false;
+    tip.classList.toggle("long", tip.offsetHeight > innerHeight - 16);
+    tip.scrollTop = 0;
     const r = lab.getBoundingClientRect();
     const left = Math.max(16, Math.min(r.left, innerWidth - 16 - tip.offsetWidth));
     let top = r.bottom + 8;
@@ -2390,6 +2404,7 @@ window.CocLive = (() => {
   let pressTimer = null, pressAt = null;
   document.addEventListener("pointerdown", e => {
     const l = noteOf(e);
+    if (tip.contains(e.target)) return;
     if (tipFor && l !== tipFor) hideTip();
     if (!l || e.pointerType === "mouse") return;
     pressAt = [e.clientX, e.clientY];
@@ -2399,7 +2414,7 @@ window.CocLive = (() => {
   document.addEventListener("pointermove", e => { if (pressAt && Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) > 10) { clearTimeout(pressTimer); pressAt = null; } });
   ["pointerup", "pointercancel"].forEach(t => document.addEventListener(t, () => { clearTimeout(pressTimer); pressAt = null; }));
   document.addEventListener("contextmenu", e => { if (noteOf(e)) e.preventDefault(); });
-  window.addEventListener("scroll", () => { if (tipFor) hideTip(); }, { passive: true, capture: true });
+  window.addEventListener("scroll", e => { if (tipFor && e.target !== tip) hideTip(); }, { passive: true, capture: true });
   window.addEventListener("resize", () => { if (tipFor) hideTip(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && tipFor) hideTip(); });
 
@@ -3085,6 +3100,21 @@ window.CocLive = (() => {
   }
   const curOr = (cur, dflt) => (Number.isFinite(cur) ? cur : dflt);
   const money$ = n => "$" + n.toLocaleString("en-US");
+  // 한국 원 어림값(2026-12-19 사용자 요청). 룰북(수호자 룰북·탐사자 핸드북)엔 원화 기준이 없어서 룰북 현대 표를 환율로 바꿈.
+  // 1920년대 표는 같은 재력이면 현대 표가 모든 칸에서 정확히 20배라 ×20 해서 「지금 돈」으로 침
+  const WON_RATE = 1340, WON_NOTE = "원화는 룰북에 없어서 1달러 " + WON_RATE.toLocaleString("en-US") + "원(2026년 12월 환율)으로 바꾼 어림값이에요.";
+  function wonText(n) {
+    if (!(n > 0)) return "";
+    const step = n < 1e5 ? 1e3 : n < 1e6 ? 1e4 : 10 ** (Math.floor(Math.log10(n)) - 2);
+    const v = Math.round(n / step) * step, eok = Math.floor(v / 1e8), man = Math.floor((v % 1e8) / 1e4), rest = Math.round((v % 1e4) / 1e3);
+    return [eok && eok.toLocaleString("en-US") + "억", man && man.toLocaleString("en-US") + "만", rest && rest + "천"].filter(Boolean).join(" ") + " 원";
+  }
+  // "$5,000" "$1백만" "$1억+" → 약 ○○ 원 (그 이상)
+  function wonOf(s, era) {
+    const m = String(s).replace(/,/g, "").match(/^\$([\d.]+)(백만|억)?(\+)?$/);
+    if (!m) return "";
+    return "약 " + wonText(m[1] * (m[2] === "백만" ? 1e6 : m[2] === "억" ? 1e8 : 1) * (era === "1920s" ? 20 : 1) * WON_RATE) + (m[3] ? " 이상" : "");
+  }
   function paintMoney() {
     const era = C.moneyEra || (/18\d\d|19[0-4]\d|과거|고전|빅토리아|가스등/.test(C.prof.era || "") ? "1920s" : "modern");
     $("moneyEra").value = era;
@@ -3094,13 +3124,16 @@ window.CocLive = (() => {
     const cash = row.cash_mult ? money$(cr * row.cash_mult) : row.cash;
     const assets = row.assets_mult ? money$(cr * row.assets_mult) : row.assets;
     $("moneyBody").innerHTML = "";
-    [["재력 · 생활 수준", cr + " · " + lv.name], ["소비 수준", row.spending_level], ["현금", cash], ["자산", assets]].forEach(([k, v]) => {
+    [["재력 · 생활 수준", cr + " · " + lv.name], ["소비 수준 (하루)", row.spending_level], ["현금", cash], ["자산", assets]].forEach(([k, v]) => {
       const tr = document.createElement("tr");
       tr.innerHTML = '<td colspan="2"></td><td class="pt"></td>';
       tr.cells[0].textContent = k;
       tr.cells[1].textContent = v;
+      const won = wonOf(v, era);
+      if (won) tr.cells[1].appendChild(mkSpan("won", won));
       $("moneyBody").appendChild(tr);
     });
+    $("moneyNote").textContent = WON_NOTE + (era === "1920s" ? " 1920년대 돈은 룰북 현대 표에 맞춰 20배 한 지금 돈이에요." : "");
   }
 
   // ===== 굴림 방식 표시 =====
