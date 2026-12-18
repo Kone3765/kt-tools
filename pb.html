@@ -47,7 +47,15 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
 .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); gap: 14px; align-items: start; }
 .who { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 12px; min-width: 0; }
 .who.me { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.nm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.top { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 14px; align-items: start; }
+.pic { width: 92px; height: 92px; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface-2); cursor: zoom-in; }
+.pic img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; display: block; }
+.pic:hover { border-color: var(--accent); }
+.pic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#picDlg { padding: 0; border: 0; border-radius: 10px; background: transparent; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); cursor: zoom-out; }
+#picDlg::backdrop { background: rgb(0 0 0 / 0.6); }
+#picDlg img { display: block; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); border-radius: 10px; }
+.nm { display: flex; flex-wrap: wrap; align-items: baseline; align-content: start; gap: 2px 8px; }
 .nm b { font-family: var(--font-display); font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
 .nm span { font-size: 13.5px; color: var(--muted); }
 .nm .meta { flex-basis: 100%; font-size: 13px; overflow-wrap: anywhere; }
@@ -125,6 +133,7 @@ td.top { font-weight: 600; color: var(--accent); background: var(--accent-soft);
   <div id="body"></div>
   <p class="foot">누가 시트를 고치면 바로 바뀌어요. 굴림 기록·소지품은 안 보여요. 같은 탁인데 안 보이는 사람은 그 사람이 시트를 한 번 새로 고침(F5)하거나 키퍼가 이 보드를 열면 나와요.</p>
 </main>
+<dialog id="picDlg" aria-label="캐릭터 이미지"><img id="picImg" alt=""></dialog>
 <script>
 // ===== 실시간 키퍼 보드 (Firebase Realtime Database) =====
 // 웹판(GitHub Pages)에만 들어감. claude.ai 아티팩트·로컬 파일엔 이 스크립트가 없어 window.CocLive가 없음 → 연동 기능이 숨음.
@@ -160,7 +169,7 @@ window.CocLive = (() => {
         curUid = auth.currentUser ? auth.currentUser.uid : null;
         A.onAuthStateChanged(auth, u => {
           const uid = u ? u.uid : null;
-          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); lastShare.clear(); bk.clear(); }
+          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); lastShare.clear(); lastPic.clear(); bk.clear(); }
           tellAcct();
         });
         return authNow;
@@ -293,7 +302,7 @@ window.CocLive = (() => {
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
     const { D, db } = await init();
-    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries(Object.keys(shareNodes(cid, {}, 0)).map(k => [k, null]))); } catch (e) {}
+    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries([...Object.keys(shareNodes(cid, {}, 0)), ...Object.keys(picNodes(cid, "", 0))].map(k => [k, null]))); } catch (e) {}
     await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
   }
   // 탁 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
@@ -338,7 +347,7 @@ window.CocLive = (() => {
       // [기능, 합계, 직업, 취미·관심, 성장, 성공 체크]
       skills: rows(o.skills, 120, x => [s(x[0], 40), num(x[1]), num(x[2]) || 0, num(x[3]) || 0, num(x[4]) || 0, x[5] ? 1 : 0]),
       wp: rows(o.wp, 20, x => [s(x[0], 60), s(x[1], 40)]), scen: (Array.isArray(o.scen) ? o.scen : []).slice(-40).map(x => s(x, 60)).filter(Boolean),
-      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]) };
+      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]), ih: s(o.ih, 24) };
   }
   // 배경·메모(bg)는 한 칸 한도를 넘을 수 있어 JSON을 잘라서 <id>~1 … ~SHARE_PARTS 에 담고, 한 번에(update) 같이 씀. 안 쓰는 칸은 지움
   const SHARE_PARTS = 9, SHARE_LEN = 11000;
@@ -358,24 +367,38 @@ window.CocLive = (() => {
     if (cid.length <= 38) for (let i = 0; i < SHARE_PARTS; i++) out[cid + "~" + (i + 1)] = parts[i] ? { d: parts[i], at } : null;
     return out;
   }
+  // 캐릭터 이미지(줄인 것)는 <id>~i1 … ~i6. 머리 칸의 ih(원본 이미지 표시)가 바뀔 때만 다시 올림
+  const PIC_PARTS = 6, PIC_MAX = PIC_PARTS * SHARE_LEN;
+  const picNodes = (cid, pic, at) => Object.fromEntries(cid.length > 37 ? [] : Array.from({ length: PIC_PARTS }, (_, i) => { const d = pic.slice(i * SHARE_LEN, (i + 1) * SHARE_LEN); return [cid + "~i" + (i + 1), d ? { d, at } : null]; }));
+  const lastPic = new Map();
+  async function sendPic(t, uid, cid, ih, getPic) {
+    const key = t + "/" + uid + "/" + cid;
+    if (lastPic.get(key) === ih) return;
+    const pic = ih && getPic ? await getPic() : "", { D, db } = await init();
+    await D.update(D.ref(db, "s/" + t + "/" + uid), picNodes(cid, pic.length <= PIC_MAX ? pic : "", D.serverTimestamp()));
+    lastPic.set(key, ih);
+  }
   // 추린 것 올리기. 꺼져 있어도 올려 둠(규칙이 막아서 못 읽음) → 키퍼가 켜면 시트를 닫은 사람 것도 바로 보임
   const lastShare = new Map();
-  async function pushShare(t, cid, data) {
+  async function pushShare(t, cid, data, getPic) {
     const d = JSON.stringify(data), key = t + "/" + cid;
     if (!T_RE.test(t) || !cid || lastShare.get(key) === d) return false;
     lastShare.set(key, d);
     try {
       const { D, db, uid } = await init();
       await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
+      await sendPic(t, uid, cid, shareClean(data).ih, getPic);
       return true;
     } catch (e) { lastShare.delete(key); throw e; }
   }
   // 키퍼가 대신 올림: 이 기능이 생기기 전에 들어왔거나 잠긴 탁의 시트도 보이게
-  async function pushShareFor(t, uid, cid, data) {
+  async function pushShareFor(t, uid, cid, data, getPic) {
     const { D, db } = await init();
     await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
+    lastPic.delete(t + "/" + uid + "/" + cid);
+    await sendPic(t, uid, cid, shareClean(data).ih, getPic);
   }
-  // cb([{cid, at, ...shareClean}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
+  // cb([{cid, at, pic, ...shareClean}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
   function watchShares(t, cb, onErr) {
     let off = null, dead = false;
     init().then(({ D, db }) => {
@@ -392,7 +415,9 @@ window.CocLive = (() => {
             const at = Number(v.at) || 0, p = best.get(ch.key);
             if (p && p.at >= at) return;
             if (o.n > 0 && o.n <= SHARE_PARTS) try { let x = ""; for (let i = 1; i <= o.n; i++) x += u.child(ch.key + "~" + i + "/d").val(); o.bg = JSON.parse(x); } catch (e) {}
-            best.set(ch.key, Object.assign(shareClean(o), { cid: ch.key, at }));
+            let pic = "";
+            if (o.ih) for (let i = 1; i <= PIC_PARTS; i++) { const x = u.child(ch.key + "~i" + i + "/d").val(); if (!x) break; pic += x; }
+            best.set(ch.key, Object.assign(shareClean(o), { cid: ch.key, at, pic: /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(pic) ? pic : "" }));
           });
         });
         cb([...best.values()]);
@@ -533,7 +558,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
@@ -582,7 +607,7 @@ window.CocLive = (() => {
     cur = t; on = null; list = null; err = ""; roster = null;
     if (t && LIVE) {
       const me = tables().find(x => x.t === t);
-      if (me && me.k) offRoster = LIVE.watchTable(t, me.k, rows => { if (cur === t) { roster = [...new Map(rows.map(x => [x.cid, { cid: x.cid, ed: /coc7/.test(x.app) ? "7" : "6", name: (x.c.prof && x.c.prof.name) || "이름 없음" }])).values()]; fill(); paint(); } }, () => {});
+      if (me && me.k) offRoster = LIVE.watchTable(t, me.k, rows => { if (cur === t) { roster = [...new Map(rows.map(x => [x.cid, { cid: x.cid, ed: /coc7/.test(x.app) ? "7" : "6", name: (x.c.prof && x.c.prof.name) || "이름 없음", img: !!(x.c.prof && x.c.prof.img) }])).values()]; fill(); paint(); } }, () => {});
       if (states.has(t)) turn(states.get(t));
     }
     paint();
@@ -610,11 +635,13 @@ window.CocLive = (() => {
     });
   }
   // 보드에서 빠진 시트(이 기능이 생기기 전에 들어온 것 등)를 채움: 숨은 창으로 그 판 시트를 잠깐 열면 시트 쪽 코드가 올려 줌
-  const stale = cid => { const x = (list || []).find(y => y.cid === cid); return !x || !x.ab.length; };
+  const stale = (cid, img) => { const x = (list || []).find(y => y.cid === cid); return !x || !x.ab.length || (img && !x.pic); };
+  // 이 브라우저 시트에 이미지가 있는지(있는데 보드에 없으면 다시 올림)
+  const myImg = (cid, ed) => { const b = readJson("coc" + ed + "-chara-sheet-v1"), c = b && b.chars && b.chars[cid]; return !!(c && c.prof && c.prof.img); };
   function missing() {
     const me = tables().find(x => x.t === cur);
     if (!on || !list || err || !me) return [];
-    return roster ? roster.filter(x => stale(x.cid)) : [...me.eds].filter(([cid]) => stale(cid)).map(([cid, ed]) => ({ cid, ed, name: "" }));
+    return roster ? roster.filter(x => stale(x.cid, x.img)) : [...me.eds].filter(([cid, ed]) => stale(cid, myImg(cid, ed))).map(([cid, ed]) => ({ cid, ed, name: "" }));
   }
   function fill() {
     if (window.parent !== window) return;
@@ -646,7 +673,16 @@ window.CocLive = (() => {
       if (x.mad) nm.append(el("span", "mad", x.mad));
       if (x.meta) nm.append(el("span", "meta", x.meta));
       if (x.quote) nm.append(el("span", "meta", "「" + x.quote + "」"));
-      w.append(nm);
+      if (x.pic) {
+        const top = el("div", "top"), b = el("button", "pic"), im = el("img");
+        b.type = "button";
+        b.setAttribute("aria-label", (x.name || "이름 없음") + " 이미지 크게 보기");
+        im.src = x.pic; im.alt = "";
+        b.append(im);
+        b.addEventListener("click", () => { $("picImg").src = x.pic; $("picImg").alt = x.name || "캐릭터 이미지"; $("picDlg").showModal(); });
+        top.append(b, nm);
+        w.append(top);
+      } else w.append(nm);
       if (x.st.length) {
         const g = el("div", "sts");
         // 이성은 최대치까지 차 있는 게 보통이 아니라서 줄었다는 색을 안 씀
@@ -777,6 +813,7 @@ window.CocLive = (() => {
     if (!list.length) { say("아직 보이는 시트가 없어요."); return; }
     box.replaceChildren(({ skill: skills, stat: stats }[view] || people)(me ? me.mine : new Set()));
   }
+  $("picDlg").addEventListener("click", () => $("picDlg").close());
   $("seg").addEventListener("click", e => {
     const b = e.target.closest("button");
     if (!b) return;

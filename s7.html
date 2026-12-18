@@ -876,7 +876,7 @@ html.viewmode .gl-item { cursor: default; }
     <h2 id="h-guide">쓰는 법</h2>
     <ul>
       <li>규칙·수치는 수호자 룰북(40주년 기념판)과 탐사자 핸드북을 따랐어요. 특성치는 전부 주사위×5, 행운은 (3D6)×5예요. 어려움(½)·극단적(⅕) 값은 코코포리아에서 바로 계산하면 돼요(시트엔 안 보여요).</li>
-      <li class="live-only" hidden><b>실시간 키퍼 보드</b>: 수호자가 보낸 메이킹 링크로 만든 시트는 고칠 때마다 키퍼 보드에 바로 올라가요. 시트 위 「키퍼 보드 실시간 연동」 띠에 상태가 보이고, 「연동 멈추기」로 멈추고 「다시 연결」로 이을 수 있어요. 플레이어가 시트를 지우거나 연동을 멈춰도 키퍼 보드의 시트는 안 지워져요. 다른 플레이어는 내 시트를 못 봐요(수호자가 플레이어 보드를 켜면 능력치·상태·기능·무기와 배경·메모가 「플레이어 보드」에서 서로 보여요. 굴림 기록·소지품은 안 보여요). 이미 있는 시트를 탁에 붙이려면 「받은 링크 열기」에 메이킹 링크를 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요.</li>
+      <li class="live-only" hidden><b>실시간 키퍼 보드</b>: 수호자가 보낸 메이킹 링크로 만든 시트는 고칠 때마다 키퍼 보드에 바로 올라가요. 시트 위 「키퍼 보드 실시간 연동」 띠에 상태가 보이고, 「연동 멈추기」로 멈추고 「다시 연결」로 이을 수 있어요. 플레이어가 시트를 지우거나 연동을 멈춰도 키퍼 보드의 시트는 안 지워져요. 다른 플레이어는 내 시트를 못 봐요(수호자가 플레이어 보드를 켜면 이미지·능력치·상태·기능·무기와 배경·메모가 「플레이어 보드」에서 서로 보여요. 굴림 기록·소지품은 안 보여요). 이미 있는 시트를 탁에 붙이려면 「받은 링크 열기」에 메이킹 링크를 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요.</li>
       <li>캐릭터는 <b>이 브라우저에만</b> 저장돼요. 백업하거나 다른 기기로 옮기거나 수호자에게 보낼 땐 「파일로 저장」한 JSON 파일을 쓰세요. 받은 사람은 「파일 불러오기」를 누르거나 파일을 이 창에 끌어다 놓으면 보라 시트는 보라로, 초록 시트는 초록으로 똑같이 열려요. 6판 시트와는 저장소가 따로예요.</li>
       <li><b>보라 시트(일괄 굴리기)</b>는 「한꺼번에 굴리기」로만 특성치가 정해지고, 「4회 굴림 중 3회째 채택」처럼 맨 위 띠와 이미지·파일 이름에 찍혀요. <b>초록 시트(개별 굴리기)</b>는 하나씩 다시 굴리거나 직접 입력할 수 있어요.</li>
       <li><b>나이</b>를 적으면 특성치 아래 「나이 보정」 칸이 그 연령대 규칙을 보여 줘요(나이 칸 이름에 마우스를 올리면 표 전체). 근력·건강·민첩성(15~19세는 근력·크기)에서 뺄 점수는 직접 나누고, 외모·교육 감소와 이동력은 자동이에요. 「교육 향상 판정」을 누르면 1D100이 굴러가고, 성공하면 「1D10 굴리기」로 늘어난 만큼 교육이 올라요. 15~19세는 행운을 한 번 더 굴려 높은 쪽을 써요. 보라 시트의 이 굴림들은 채택한 굴림과 함께 기록·검증돼요.</li>
@@ -928,7 +928,7 @@ window.CocLive = (() => {
         curUid = auth.currentUser ? auth.currentUser.uid : null;
         A.onAuthStateChanged(auth, u => {
           const uid = u ? u.uid : null;
-          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); lastShare.clear(); bk.clear(); }
+          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); lastShare.clear(); lastPic.clear(); bk.clear(); }
           tellAcct();
         });
         return authNow;
@@ -1061,7 +1061,7 @@ window.CocLive = (() => {
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
     const { D, db } = await init();
-    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries(Object.keys(shareNodes(cid, {}, 0)).map(k => [k, null]))); } catch (e) {}
+    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries([...Object.keys(shareNodes(cid, {}, 0)), ...Object.keys(picNodes(cid, "", 0))].map(k => [k, null]))); } catch (e) {}
     await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
   }
   // 탁 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
@@ -1106,7 +1106,7 @@ window.CocLive = (() => {
       // [기능, 합계, 직업, 취미·관심, 성장, 성공 체크]
       skills: rows(o.skills, 120, x => [s(x[0], 40), num(x[1]), num(x[2]) || 0, num(x[3]) || 0, num(x[4]) || 0, x[5] ? 1 : 0]),
       wp: rows(o.wp, 20, x => [s(x[0], 60), s(x[1], 40)]), scen: (Array.isArray(o.scen) ? o.scen : []).slice(-40).map(x => s(x, 60)).filter(Boolean),
-      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]) };
+      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]), ih: s(o.ih, 24) };
   }
   // 배경·메모(bg)는 한 칸 한도를 넘을 수 있어 JSON을 잘라서 <id>~1 … ~SHARE_PARTS 에 담고, 한 번에(update) 같이 씀. 안 쓰는 칸은 지움
   const SHARE_PARTS = 9, SHARE_LEN = 11000;
@@ -1126,24 +1126,38 @@ window.CocLive = (() => {
     if (cid.length <= 38) for (let i = 0; i < SHARE_PARTS; i++) out[cid + "~" + (i + 1)] = parts[i] ? { d: parts[i], at } : null;
     return out;
   }
+  // 캐릭터 이미지(줄인 것)는 <id>~i1 … ~i6. 머리 칸의 ih(원본 이미지 표시)가 바뀔 때만 다시 올림
+  const PIC_PARTS = 6, PIC_MAX = PIC_PARTS * SHARE_LEN;
+  const picNodes = (cid, pic, at) => Object.fromEntries(cid.length > 37 ? [] : Array.from({ length: PIC_PARTS }, (_, i) => { const d = pic.slice(i * SHARE_LEN, (i + 1) * SHARE_LEN); return [cid + "~i" + (i + 1), d ? { d, at } : null]; }));
+  const lastPic = new Map();
+  async function sendPic(t, uid, cid, ih, getPic) {
+    const key = t + "/" + uid + "/" + cid;
+    if (lastPic.get(key) === ih) return;
+    const pic = ih && getPic ? await getPic() : "", { D, db } = await init();
+    await D.update(D.ref(db, "s/" + t + "/" + uid), picNodes(cid, pic.length <= PIC_MAX ? pic : "", D.serverTimestamp()));
+    lastPic.set(key, ih);
+  }
   // 추린 것 올리기. 꺼져 있어도 올려 둠(규칙이 막아서 못 읽음) → 키퍼가 켜면 시트를 닫은 사람 것도 바로 보임
   const lastShare = new Map();
-  async function pushShare(t, cid, data) {
+  async function pushShare(t, cid, data, getPic) {
     const d = JSON.stringify(data), key = t + "/" + cid;
     if (!T_RE.test(t) || !cid || lastShare.get(key) === d) return false;
     lastShare.set(key, d);
     try {
       const { D, db, uid } = await init();
       await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
+      await sendPic(t, uid, cid, shareClean(data).ih, getPic);
       return true;
     } catch (e) { lastShare.delete(key); throw e; }
   }
   // 키퍼가 대신 올림: 이 기능이 생기기 전에 들어왔거나 잠긴 탁의 시트도 보이게
-  async function pushShareFor(t, uid, cid, data) {
+  async function pushShareFor(t, uid, cid, data, getPic) {
     const { D, db } = await init();
     await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
+    lastPic.delete(t + "/" + uid + "/" + cid);
+    await sendPic(t, uid, cid, shareClean(data).ih, getPic);
   }
-  // cb([{cid, at, ...shareClean}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
+  // cb([{cid, at, pic, ...shareClean}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
   function watchShares(t, cb, onErr) {
     let off = null, dead = false;
     init().then(({ D, db }) => {
@@ -1160,7 +1174,9 @@ window.CocLive = (() => {
             const at = Number(v.at) || 0, p = best.get(ch.key);
             if (p && p.at >= at) return;
             if (o.n > 0 && o.n <= SHARE_PARTS) try { let x = ""; for (let i = 1; i <= o.n; i++) x += u.child(ch.key + "~" + i + "/d").val(); o.bg = JSON.parse(x); } catch (e) {}
-            best.set(ch.key, Object.assign(shareClean(o), { cid: ch.key, at }));
+            let pic = "";
+            if (o.ih) for (let i = 1; i <= PIC_PARTS; i++) { const x = u.child(ch.key + "~i" + i + "/d").val(); if (!x) break; pic += x; }
+            best.set(ch.key, Object.assign(shareClean(o), { cid: ch.key, at, pic: /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(pic) ? pic : "" }));
           });
         });
         cb([...best.values()]);
@@ -1301,7 +1317,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
@@ -4800,7 +4816,7 @@ window.CocLive = (() => {
         if (sent === true) s.stale = false;
         if (sent === true) s.at = Date.now();
         liveWatchGrowFor(id); // 서버에 시트가 있으니 키퍼의 성장 체크를 받을 수 있음
-        if (sent !== "stale") LIVE.pushShare(v.t, id, liveShareData(c)).catch(() => {});
+        if (sent !== "stale") LIVE.pushShare(v.t, id, liveShareData(c), livePic(c)).catch(() => {});
         liveWatchShareFor(v.t);
         paintLive();
       }, e => {
@@ -4898,7 +4914,7 @@ window.CocLive = (() => {
     off.addEventListener("click", liveDisconnect);
     head.appendChild(off);
     const shared = !!(liveShare[v.t] || {}).on;
-    const parts = [head, mkSpan("", "시트를 고치면 키퍼 보드에 바로 반영돼요. " + (shared ? "키퍼가 플레이어 보드를 켜서, 같은 탁 플레이어에게 능력치·상태·기능·무기와 배경·메모까지 보여요(고치진 못하고, 굴림 기록·소지품은 안 보여요). 다른 사람 것은 맨 위 「👥 플레이어 보드」에서 봐요." : "다른 플레이어는 이 시트를 볼 수 없어요."))];
+    const parts = [head, mkSpan("", "시트를 고치면 키퍼 보드에 바로 반영돼요. " + (shared ? "키퍼가 플레이어 보드를 켜서, 같은 탁 플레이어에게 이미지·능력치·상태·기능·무기와 배경·메모까지 보여요(고치진 못하고, 굴림 기록·소지품은 안 보여요). 다른 사람 것은 맨 위 「👥 플레이어 보드」에서 봐요." : "다른 플레이어는 이 시트를 볼 수 없어요."))];
     if (s.grow) parts.push(mkSpan("live-st", "📜 " + (s.grow.title ? "「" + s.grow.title + "」 " : "") + "세션 로그로 성공 체크를 받았어요 · " + (s.grow.list.join(", ") || "맞는 기능 없음")));
     box.replaceChildren(...parts);
   }
@@ -4922,7 +4938,7 @@ window.CocLive = (() => {
       c.extra.filter(x => !x.dup).forEach(x => add(extraLabel(x), extraTotal(x), x, true));
       const st = (label, k, max, top) => [label, curOr(c.cur[k], max), top === undefined ? max : top];
       const out = {
-        app: SHARE_APP, name: c.prof.name, player: c.prof.player, quote: c.prof.quote,
+        app: SHARE_APP, name: c.prof.name, player: c.prof.player, quote: c.prof.quote, ih: livePicOf(c).ih,
         meta: [c.prof.job, c.prof.age && c.prof.age + "세", c.prof.sex, c.prof.nation, c.prof.era].filter(Boolean).join(" · "),
         ab: AB_DEF.map(r => [six ? r.key + " " + r.name : r.name, a[r.key]]),
         info: six ? [["행운", fmt(dv.luck)], ["아이디어", fmt(dv.idea)], ["지식", fmt(dv.know)], ["데미지 보너스", db], ...incomeRows(c)]
@@ -4960,11 +4976,42 @@ window.CocLive = (() => {
   }
   // 키퍼 보드: 켜져 있으면 올라온 시트(c)와 보이는 요약(s)을 비교해서, 빠졌거나 옛날 거면 대신 올림
   const liveShareKey = x => JSON.stringify(LIVE.shareClean(x));
+  // 공유용 이미지: 원본이 작으면 그대로, 크면 한도에 들게 줄임. ih = 원본이 같은지 보는 짧은 표시
+  const livePics = new Map();
+  function livePicOf(c) {
+    const src = (c.prof && c.prof.img) || "";
+    let p = livePics.get(c.id);
+    if (p && p.src === src) return p;
+    let h = 2166136261;
+    for (let i = 0; i < src.length; i++) h = Math.imul(h ^ src.charCodeAt(i), 16777619);
+    p = { src, ih: src ? src.length.toString(36) + "-" + (h >>> 0).toString(36) : "", pic: null };
+    livePics.set(c.id, p);
+    return p;
+  }
+  const livePic = c => { const p = livePicOf(c); return () => (p.pic || (p.pic = liveShrink(p.src))); };
+  function liveShrink(src) {
+    if (src.length <= LIVE.PIC_MAX) return Promise.resolve(src);
+    return new Promise(res => {
+      const im = new Image();
+      im.onerror = () => res("");
+      im.onload = () => {
+        for (const [max, q] of [[440, 0.82], [400, 0.78], [340, 0.74], [260, 0.7]]) {
+          const k = Math.min(1, max / Math.max(im.width, im.height)), cv = document.createElement("canvas");
+          cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+          cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+          const out = cv.toDataURL("image/jpeg", q);
+          if (out.length <= LIVE.PIC_MAX) { res(out); return; }
+        }
+        res("");
+      };
+      im.src = src;
+    });
+  }
   function liveUnshared(t) {
     const r = liveRows[t];
     if (!r || !r.share || !r.shares) return [];
-    const seen = new Map(r.shares.map(x => [x.cid, liveShareKey(x)]));
-    return r.rows.map(x => ({ e: x.e, data: liveShareData(x.c) })).filter(x => seen.get(x.e.cid) !== liveShareKey(x.data));
+    const seen = new Map(r.shares.map(x => [x.cid, x.ih && !x.pic ? "" : liveShareKey(x)]));
+    return r.rows.map(x => ({ e: x.e, c: x.c, data: liveShareData(x.c) })).filter(x => seen.get(x.e.cid) !== liveShareKey(x.data));
   }
   var livePubTimer = {}, livePubTried = {};
   function livePublish(t) {
@@ -4974,7 +5021,7 @@ window.CocLive = (() => {
       const id = t + "/" + x.e.cid, key = liveShareKey(x.data);
       if (livePubTried[id] === key) return; // 같은 내용은 한 번만(거절되면 되돌아온 값 때문에 끝없이 다시 시도하던 것 막음)
       livePubTried[id] = key;
-      LIVE.pushShareFor(t, x.e.uid, x.e.cid, x.data).catch(() => {});
+      LIVE.pushShareFor(t, x.e.uid, x.e.cid, x.data, livePic(x.c)).catch(() => {});
     }), 1500);
   }
 
@@ -5089,7 +5136,7 @@ window.CocLive = (() => {
     sh.title = r.share ? "같은 탁 플레이어끼리 플레이어 보드에서 능력치·상태·기능을 볼 수 있어요 — 누르면 꺼요" : "플레이어끼리 서로 못 봐요 — 누르면 켜요";
     sh.addEventListener("click", async () => {
       const on = !r.share;
-      if (on && !(await askConfirm("플레이어 보드를 켤까요?", name + " 탁 플레이어들이 플레이어 보드에서 서로의 직업·능력치·체력·이성·찍은 기능·무기·다녀온 시나리오 제목과 배경(백스토리)·메모까지 볼 수 있어요(고치진 못해요). 굴림 기록·소지품은 안 보여요. 은닉 탁이면 켜기 전에 한 번 더 생각해 주세요 — 끄면 바로 안 보이지만, 이미 본 건 되돌릴 수 없어요.", "켜기"))) return;
+      if (on && !(await askConfirm("플레이어 보드를 켤까요?", name + " 탁 플레이어들이 플레이어 보드에서 서로의 캐릭터 이미지·직업·능력치·체력·이성·찍은 기능·무기·다녀온 시나리오 제목과 배경(백스토리)·메모까지 볼 수 있어요(고치진 못해요). 굴림 기록·소지품은 안 보여요. 은닉 탁이면 켜기 전에 한 번 더 생각해 주세요 — 끄면 바로 안 보이지만, 이미 본 건 되돌릴 수 없어요.", "켜기"))) return;
       LIVE.setShare(tb.t, on).then(() => setStatus(name + " 탁의 플레이어 보드를 " + (on ? "켰어요. 플레이어는 시트 맨 위 「👥 플레이어 보드」에서 봐요." : "껐어요. 이제 서로 못 봐요.")), err => setStatus("바꾸지 못했어요 — " + LIVE.why(err), true));
     });
     acts.appendChild(sh);

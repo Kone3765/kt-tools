@@ -212,7 +212,7 @@ window.CocLive = (() => {
         curUid = auth.currentUser ? auth.currentUser.uid : null;
         A.onAuthStateChanged(auth, u => {
           const uid = u ? u.uid : null;
-          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); lastShare.clear(); bk.clear(); }
+          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); lastShare.clear(); lastPic.clear(); bk.clear(); }
           tellAcct();
         });
         return authNow;
@@ -345,7 +345,7 @@ window.CocLive = (() => {
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
     const { D, db } = await init();
-    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries(Object.keys(shareNodes(cid, {}, 0)).map(k => [k, null]))); } catch (e) {}
+    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries([...Object.keys(shareNodes(cid, {}, 0)), ...Object.keys(picNodes(cid, "", 0))].map(k => [k, null]))); } catch (e) {}
     await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
   }
   // 탁 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
@@ -390,7 +390,7 @@ window.CocLive = (() => {
       // [기능, 합계, 직업, 취미·관심, 성장, 성공 체크]
       skills: rows(o.skills, 120, x => [s(x[0], 40), num(x[1]), num(x[2]) || 0, num(x[3]) || 0, num(x[4]) || 0, x[5] ? 1 : 0]),
       wp: rows(o.wp, 20, x => [s(x[0], 60), s(x[1], 40)]), scen: (Array.isArray(o.scen) ? o.scen : []).slice(-40).map(x => s(x, 60)).filter(Boolean),
-      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]) };
+      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]), ih: s(o.ih, 24) };
   }
   // 배경·메모(bg)는 한 칸 한도를 넘을 수 있어 JSON을 잘라서 <id>~1 … ~SHARE_PARTS 에 담고, 한 번에(update) 같이 씀. 안 쓰는 칸은 지움
   const SHARE_PARTS = 9, SHARE_LEN = 11000;
@@ -410,24 +410,38 @@ window.CocLive = (() => {
     if (cid.length <= 38) for (let i = 0; i < SHARE_PARTS; i++) out[cid + "~" + (i + 1)] = parts[i] ? { d: parts[i], at } : null;
     return out;
   }
+  // 캐릭터 이미지(줄인 것)는 <id>~i1 … ~i6. 머리 칸의 ih(원본 이미지 표시)가 바뀔 때만 다시 올림
+  const PIC_PARTS = 6, PIC_MAX = PIC_PARTS * SHARE_LEN;
+  const picNodes = (cid, pic, at) => Object.fromEntries(cid.length > 37 ? [] : Array.from({ length: PIC_PARTS }, (_, i) => { const d = pic.slice(i * SHARE_LEN, (i + 1) * SHARE_LEN); return [cid + "~i" + (i + 1), d ? { d, at } : null]; }));
+  const lastPic = new Map();
+  async function sendPic(t, uid, cid, ih, getPic) {
+    const key = t + "/" + uid + "/" + cid;
+    if (lastPic.get(key) === ih) return;
+    const pic = ih && getPic ? await getPic() : "", { D, db } = await init();
+    await D.update(D.ref(db, "s/" + t + "/" + uid), picNodes(cid, pic.length <= PIC_MAX ? pic : "", D.serverTimestamp()));
+    lastPic.set(key, ih);
+  }
   // 추린 것 올리기. 꺼져 있어도 올려 둠(규칙이 막아서 못 읽음) → 키퍼가 켜면 시트를 닫은 사람 것도 바로 보임
   const lastShare = new Map();
-  async function pushShare(t, cid, data) {
+  async function pushShare(t, cid, data, getPic) {
     const d = JSON.stringify(data), key = t + "/" + cid;
     if (!T_RE.test(t) || !cid || lastShare.get(key) === d) return false;
     lastShare.set(key, d);
     try {
       const { D, db, uid } = await init();
       await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
+      await sendPic(t, uid, cid, shareClean(data).ih, getPic);
       return true;
     } catch (e) { lastShare.delete(key); throw e; }
   }
   // 키퍼가 대신 올림: 이 기능이 생기기 전에 들어왔거나 잠긴 탁의 시트도 보이게
-  async function pushShareFor(t, uid, cid, data) {
+  async function pushShareFor(t, uid, cid, data, getPic) {
     const { D, db } = await init();
     await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
+    lastPic.delete(t + "/" + uid + "/" + cid);
+    await sendPic(t, uid, cid, shareClean(data).ih, getPic);
   }
-  // cb([{cid, at, ...shareClean}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
+  // cb([{cid, at, pic, ...shareClean}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
   function watchShares(t, cb, onErr) {
     let off = null, dead = false;
     init().then(({ D, db }) => {
@@ -444,7 +458,9 @@ window.CocLive = (() => {
             const at = Number(v.at) || 0, p = best.get(ch.key);
             if (p && p.at >= at) return;
             if (o.n > 0 && o.n <= SHARE_PARTS) try { let x = ""; for (let i = 1; i <= o.n; i++) x += u.child(ch.key + "~" + i + "/d").val(); o.bg = JSON.parse(x); } catch (e) {}
-            best.set(ch.key, Object.assign(shareClean(o), { cid: ch.key, at }));
+            let pic = "";
+            if (o.ih) for (let i = 1; i <= PIC_PARTS; i++) { const x = u.child(ch.key + "~i" + i + "/d").val(); if (!x) break; pic += x; }
+            best.set(ch.key, Object.assign(shareClean(o), { cid: ch.key, at, pic: /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(pic) ? pic : "" }));
           });
         });
         cb([...best.values()]);
@@ -585,7 +601,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
