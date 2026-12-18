@@ -599,7 +599,7 @@ window.CocLive = (() => {
     try { localStorage.setItem(TABLES_KEY, JSON.stringify(list)); } catch (e) {}
   }
   const boardLink = () => { const lv = live(); return lv ? sheetURL(st.ed) + "#board." + lv.t + "." + lv.k + (tableTitle() ? "." + b64u(new TextEncoder().encode(tableTitle())) : "") : ""; };
-  let making = false, liveErr = "";
+  let making = false, liveErr = "", checked = !st.live; // checked: 지난 탁이 잠기거나 지워지지 않았는지 확인했음(그 전엔 목록에 다시 안 올림)
   async function newTable() {
     if (!LIVE || making) return;
     making = true; liveErr = ""; paintLive();
@@ -762,7 +762,7 @@ window.CocLive = (() => {
   $("jobf").insertBefore(Object.assign(document.createElement("option"), { value: "", textContent: "지정 안 함 (플레이어가 고름)" }), $("jobf").firstChild);
   $("edSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.ed = b.dataset.ed; save(); paint(); });
   $("modeSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.mode = b.dataset.mode; save(); paint(); });
-  $("title").addEventListener("input", () => { st.title = $("title").value; save(); if (live()) putTable(st.live); paintOut(); });
+  $("title").addEventListener("input", () => { st.title = $("title").value; save(); if (live() && checked) putTable(st.live); paintOut(); });
   $("liveNew").addEventListener("click", newTable);
   $("liveCopy").addEventListener("click", () => { if (live()) copyText(boardLink(), "키퍼 보드 링크를 복사했어요. 키퍼만 쓰세요 — 플레이어에겐 위의 메시지를 보내면 돼요."); });
   $("liveOpen").addEventListener("click", e => { if (!live()) e.preventDefault(); else putTable(st.live); });
@@ -780,11 +780,12 @@ window.CocLive = (() => {
     else {
       // 키퍼 보드에서 잠그거나 지운 탁이면 새로 만듦(잠긴 탁엔 플레이어 시트가 안 올라감). 잠긴 탁은 보드 목록에 그대로 둠
       LIVE.isClosed(st.live.t).then(closed => {
+        checked = true;
         if (!closed) { putTable(st.live); return; }
         st.live = null;
         save();
         newTable().then(() => { if (live()) setStatus("지난 탁은 잠겨 있어서 새 탁을 만들었어요. 링크가 바뀌었으니 새 링크를 보내 주세요."); });
-      }, () => putTable(st.live));
+      }, () => { checked = true; putTable(st.live); });
     }
   }
 })();
