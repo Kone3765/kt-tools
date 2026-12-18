@@ -83,6 +83,10 @@ h1 { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: c
 .btn.danger { color: var(--neg); }
 .btn.small { height: 32px; padding: 0 10px; font-size: 13px; }
 .btn.icon { width: 38px; padding: 0; }
+/* 켜짐/꺼짐 버튼: 글자(켜짐·꺼짐)와 색이 같이 바뀜. svg엔 hidden 속성이 안 먹어서(아이콘이 안 바뀌던 버그) aria-pressed로 CSS에서 고름 */
+.btn.tgl[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.btn.tgl[aria-pressed="false"] { background: transparent; border-style: dashed; color: var(--muted); }
+.btn.tgl[aria-pressed="true"] .when-off, .btn.tgl[aria-pressed="false"] .when-on { display: none; }
 .btn svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -344,6 +348,15 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 .live-st { font-weight: 600; color: var(--accent); }
 .live-st.bad { color: var(--neg); }
 .bviews .btab { font-size: 13.5px; padding: 6px 11px; }
+.sharebox summary { cursor: pointer; }
+.sharebox summary b { font-family: var(--font-display); font-size: 15px; color: var(--accent); }
+.sb-n { margin-left: 8px; font-size: 12.5px; color: var(--muted); }
+.sb-who { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); margin-top: 8px; }
+.sb-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sb-name span, .sb-none { font-size: 12.5px; color: var(--muted); }
+.sb-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.sb-chip { font-size: 13px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; }
+.sb-chip b { font-family: var(--font-num); font-weight: 600; }
 .btab.bv-local::before { background: var(--muted); }
 .btab.bv-live::before { background: var(--accent); }
 .tb-chk { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px; border: 1.5px dashed var(--line); border-radius: 7px; font-size: 13.5px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
@@ -610,9 +623,10 @@ html.viewmode .gl-item { cursor: default; }
               한꺼번에 굴리기
             </button>
             <button type="button" class="btn" id="lockBtn">확정</button>
-            <button type="button" class="btn icon" id="soundToggle" aria-pressed="true" aria-label="주사위 소리 끄기" title="주사위 소리 끄기">
-              <svg viewBox="0 0 24 24" aria-hidden="true" class="snd-on"><path d="M4 9h4l5-4v14l-5-4H4V9Zm12.5-1.8a6.5 6.5 0 0 1 0 9.6l-1.4-1.4a4.5 4.5 0 0 0 0-6.8l1.4-1.4Zm2.8-2.8a10.5 10.5 0 0 1 0 15.2l-1.4-1.4a8.5 8.5 0 0 0 0-12.4l1.4-1.4Z"/></svg>
-              <svg viewBox="0 0 24 24" aria-hidden="true" class="snd-off" hidden><path d="M4 9h4l5-4v14l-5-4H4V9Zm11.3.7 1.4-1.4 2.3 2.3 2.3-2.3 1.4 1.4-2.3 2.3 2.3 2.3-1.4 1.4-2.3-2.3-2.3 2.3-1.4-1.4 2.3-2.3-2.3-2.3Z"/></svg>
+            <button type="button" class="btn tgl" id="soundToggle" aria-pressed="true" aria-label="주사위 소리">
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="when-on"><path d="M4 9h4l5-4v14l-5-4H4V9Zm12.5-1.8a6.5 6.5 0 0 1 0 9.6l-1.4-1.4a4.5 4.5 0 0 0 0-6.8l1.4-1.4Zm2.8-2.8a10.5 10.5 0 0 1 0 15.2l-1.4-1.4a8.5 8.5 0 0 0 0-12.4l1.4-1.4Z"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="when-off"><path d="M4 9h4l5-4v14l-5-4H4V9Zm11.3.7 1.4-1.4 2.3 2.3 2.3-2.3 1.4 1.4-2.3 2.3 2.3 2.3-1.4 1.4-2.3-2.3-2.3 2.3-1.4-1.4 2.3-2.3-2.3-2.3Z"/></svg>
+              <span class="when-on">소리 켜짐</span><span class="when-off">소리 꺼짐</span>
             </button>
           </div>
         </div>
@@ -765,7 +779,7 @@ html.viewmode .gl-item { cursor: default; }
   <section class="guide" aria-labelledby="h-guide">
     <h2 id="h-guide">쓰는 법</h2>
     <ul>
-      <li class="live-only" hidden><b>실시간 키퍼 보드</b>: 키퍼가 보낸 메이킹 링크로 만든 시트는 고칠 때마다 키퍼 보드에 바로 올라가요. 시트 위 「키퍼 보드 실시간 연동」 띠에 상태가 보이고, 「연동 끊기」로 멈출 수 있어요. 다른 플레이어는 내 시트를 못 봐요. 이미 있는 시트를 탁에 붙이려면 「받은 링크 열기」에 메이킹 링크를 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요.</li>
+      <li class="live-only" hidden><b>실시간 키퍼 보드</b>: 키퍼가 보낸 메이킹 링크로 만든 시트는 고칠 때마다 키퍼 보드에 바로 올라가요. 시트 위 「키퍼 보드 실시간 연동」 띠에 상태가 보이고, 「연동 끊기」로 멈출 수 있어요. 다른 플레이어는 내 시트를 못 봐요(키퍼가 보드에서 「플레이어끼리 기능 보기」를 켜면 이름과 찍은 기능만 서로 보여요). 이미 있는 시트를 탁에 붙이려면 「받은 링크 열기」에 메이킹 링크를 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요.</li>
       <li>캐릭터는 <b>이 브라우저에만</b> 저장돼요. 백업하거나 다른 기기로 옮기거나 키퍼에게 보낼 땐 「파일로 저장」한 JSON 파일을 쓰세요. 받은 사람은 「파일 불러오기」를 누르거나 파일을 이 창에 끌어다 놓으면 보라 시트는 보라로, 초록 시트는 초록으로 똑같이 열려요.</li>
       <li><b>보라 시트(일괄 굴리기)</b>는 「한꺼번에 굴리기」로만 능력치가 정해지고, 몇 회 굴려서 몇 회째 결과를 골랐는지(「4회 굴림 중 3회째 채택」)가 맨 위 띠와 이미지·파일 이름에 찍혀요. 파일을 열어 숫자를 고치면 「검증 실패」가 떠요. <b>초록 시트(개별 굴리기)</b>는 하나씩 다시 굴리거나 직접 입력할 수 있고, 직접 입력한 능력치엔 「직접」 표시가 붙어요.</li>
       <li>위의 탭으로 굴림 방식을 바꿀 수 있어요. 보라 → 초록은 바로 바뀌고, 초록 → 보라는 확인 창에서 능력치를 지우고 다시 굴려야 해요(보라에서 실수로 초록을 눌렀다면 능력치를 안 건드리고 다시 보라를 누르면 기록이 돌아와요). 「새 캐릭터」는 지금 탭의 방식으로 만들어져요.</li>
@@ -794,6 +808,8 @@ html.viewmode .gl-item { cursor: default; }
 //   c/<탁>/<uid>/<캐릭터 id> = { d: JSON 글자, img: 이미지 data URL, u: 시트 수정 시각, at: 서버 시각 }  (플레이어는 자기 uid 칸만)
 //   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
 //   g/<탁>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
+//   so/<탁>         = true (키퍼가 「플레이어끼리 기능 보기」를 켬)
+//   s/<탁>/<uid>/<캐릭터 id> = { d: {app, name, player, skills: [[기능, 수치]]} JSON, at } (찍은 기능만 추린 것 — so가 true일 때만 그 탁에 시트를 올린 플레이어가 읽음, 쓰는 건 본인만)
 //   u/<uid>/<캐릭터 id> = { d, u, at, app }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
 //   ut/<uid>        = 키퍼 탁 목록 JSON (구글 로그인한 키퍼 — 다른 기기에서도 보드 탭이 생기게)
 // 로그인: 기본은 익명(브라우저마다 uid 하나). 「구글로 로그인」은 선택 — 익명 계정에 구글을 이어 붙여서 uid가 그대로 유지됨
@@ -818,7 +834,7 @@ window.CocLive = (() => {
         curUid = auth.currentUser ? auth.currentUser.uid : null;
         A.onAuthStateChanged(auth, u => {
           const uid = u ? u.uid : null;
-          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); bk.clear(); }
+          if (uid !== curUid) { curUid = uid; last.clear(); known.clear(); lastShare.clear(); bk.clear(); }
           tellAcct();
         });
         return authNow;
@@ -932,11 +948,14 @@ window.CocLive = (() => {
     const { D, db, uid } = await init();
     last.delete(t + "/" + cid);
     known.delete(t + "/" + cid);
+    lastShare.delete(t + "/" + cid);
+    try { await D.remove(D.ref(db, "s/" + t + "/" + uid + "/" + cid)); } catch (e) {}
     await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
   }
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
     const { D, db } = await init();
+    try { await D.remove(D.ref(db, "s/" + t + "/" + uid + "/" + cid)); } catch (e) {}
     await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
   }
   // 탁 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
@@ -949,12 +968,63 @@ window.CocLive = (() => {
   async function dropTable(t) {
     const { D, db } = await init();
     await D.set(D.ref(db, "x/" + t), true);
-    for (const top of ["c", "g"]) {
+    const wipe = async top => {
       const snap = await D.get(D.ref(db, top + "/" + t));
       const upd = {};
       snap.forEach(u => { upd[u.key] = null; });
       if (Object.keys(upd).length) await D.update(D.ref(db, top + "/" + t), upd);
-    }
+    };
+    await wipe("c");
+    await wipe("g");
+    await wipe("s");
+    await D.remove(D.ref(db, "so/" + t));
+  }
+  // ---- 플레이어끼리 기능 보기 (키퍼가 탁마다 켜고 끔) ----
+  async function setShare(t, on) {
+    const { D, db } = await init();
+    if (on) await D.set(D.ref(db, "so/" + t), true);
+    else await D.remove(D.ref(db, "so/" + t));
+  }
+  function watchShareOn(t, cb) {
+    let off = null, dead = false;
+    init().then(({ D, db }) => { if (!dead) off = D.onValue(D.ref(db, "so/" + t), s => cb(s.val() === true), () => cb(false)); }, () => cb(false));
+    return () => { dead = true; if (off) off(); };
+  }
+  // 찍은 기능만 추린 것 올리기. 꺼져 있어도 올려 둠(규칙이 막아서 못 읽음) → 키퍼가 켜면 시트를 닫은 사람 것도 바로 보임
+  const lastShare = new Map();
+  async function pushShare(t, cid, data) {
+    const d = JSON.stringify(data), key = t + "/" + cid;
+    if (!T_RE.test(t) || !cid || lastShare.get(key) === d) return false;
+    lastShare.set(key, d);
+    try {
+      const { D, db, uid } = await init();
+      await D.set(D.ref(db, "s/" + t + "/" + uid + "/" + cid), { d, at: D.serverTimestamp() });
+      return true;
+    } catch (e) { lastShare.delete(key); throw e; }
+  }
+  // cb([{cid, at, app, name, player, skills: [[기능, 수치]]}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
+  function watchShares(t, cb, onErr) {
+    let off = null, dead = false;
+    init().then(({ D, db }) => {
+      if (dead) return;
+      off = D.onValue(D.ref(db, "s/" + t), snap => {
+        const best = new Map();
+        snap.forEach(u => {
+          u.forEach(ch => {
+            const v = ch.val() || {};
+            let o = null;
+            try { o = JSON.parse(v.d); } catch (e) {}
+            if (!o || !Array.isArray(o.skills)) return;
+            const at = Number(v.at) || 0, p = best.get(ch.key);
+            if (p && p.at >= at) return;
+            best.set(ch.key, { cid: ch.key, at, app: String(o.app || ""), name: String(o.name || ""), player: String(o.player || ""),
+              skills: o.skills.filter(Array.isArray).map(x => [String(x[0] || ""), Number.isFinite(x[1]) ? x[1] : null]) });
+          });
+        });
+        cb([...best.values()]);
+      }, e => onErr && onErr(why(e)));
+    }, e => onErr && onErr(why(e)));
+    return () => { dead = true; if (off) off(); };
   }
   // 키퍼 → 플레이어: 세션 로그에서 성공한 기능(성장 체크)
   async function sendGrow(t, cid, title, skills) {
@@ -1077,7 +1147,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, onConn, why, T_RE, K_RE,
+  return { createTable, joinKeeper, pushChar, dropMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, pushShare, watchShares, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
@@ -3796,12 +3866,9 @@ window.CocLive = (() => {
   // ===== 소리 =====
   document.addEventListener("pointerdown", () => { audio(); }, { capture: true, once: true });
   function paintSound() {
-    const b = $("soundToggle"), label = soundOn ? "주사위 소리 끄기" : "주사위 소리 켜기";
+    const b = $("soundToggle");
     b.setAttribute("aria-pressed", soundOn ? "true" : "false");
-    b.setAttribute("aria-label", label);
-    b.title = label;
-    b.querySelector(".snd-on").hidden = !soundOn;
-    b.querySelector(".snd-off").hidden = soundOn;
+    b.title = soundOn ? "주사위 소리가 켜져 있어요 — 누르면 꺼요" : "주사위 소리가 꺼져 있어요 — 누르면 켜요";
   }
   $("soundToggle").addEventListener("click", () => {
     soundOn = !soundOn;
@@ -3898,18 +3965,25 @@ window.CocLive = (() => {
         if (sent === true) s.stale = false;
         if (sent === true || !s.at) s.at = Date.now();
         liveWatchGrowFor(id); // 서버에 시트가 있으니 키퍼의 성장 체크를 받을 수 있음
+        if (sent !== "stale") LIVE.pushShare(v.t, id, liveShareData(c)).catch(() => {});
+        liveWatchShareFor(v.t);
         paintLive();
       }, e => {
         clearTimeout(slow);
         s.busy = false;
         s.err = LIVE.why(e);
+        // 잠긴 탁: 올리진 못해도 전에 올린 시트가 서버에 있으니 키퍼의 성장 체크·플레이어끼리 보기는 그대로 받음
+        liveWatchGrowFor(id);
+        liveWatchShareFor(v.t);
         paintLive();
       });
     });
   }
   function liveConnect(c, t, title) {
     if (!LIVE || !c || !LIVE_T_RE.test(t)) return false;
+    const old = liveMap[c.id];
     liveMap[c.id] = { t, title: String(title || "").slice(0, 40) };
+    if (old && old.t !== t) liveStopShare(old.t);
     liveSeen[c.id] = liveSnap(c);
     if (!c.updatedAt) c.updatedAt = Date.now();
     saveLiveMap();
@@ -3925,6 +3999,7 @@ window.CocLive = (() => {
     delete liveMap[id];
     delete liveSent[id];
     liveStopGrow(id);
+    liveStopShare(v.t);
     saveLiveMap();
     if (LIVE) LIVE.dropMine(v.t, id).catch(() => {});
   }
@@ -3939,6 +4014,7 @@ window.CocLive = (() => {
   function paintLive() {
     const box = $("liveBox");
     if (!box) return; // 보기 전용 시트에선 지워져 있음
+    paintLiveShare();
     const v = LIVE && C && !viewMode ? liveMap[C.id] : null;
     if (!v) { box.hidden = true; return; }
     box.hidden = false;
@@ -3952,9 +4028,92 @@ window.CocLive = (() => {
     const off = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "연동 끊기" });
     off.addEventListener("click", liveDisconnect);
     head.appendChild(off);
-    const parts = [head, mkSpan("", "시트를 고치면 키퍼 보드에 바로 반영돼요. 다른 플레이어는 이 시트를 볼 수 없어요.")];
+    const parts = [head, mkSpan("", "시트를 고치면 키퍼 보드에 바로 반영돼요. " + ((liveShare[v.t] || {}).on ? "키퍼가 「플레이어끼리 기능 보기」를 켜서, 같은 탁 플레이어에게 이름과 찍은 기능·수치만 보여요(고치진 못해요)." : "다른 플레이어는 이 시트를 볼 수 없어요."))];
     if (s.grow) parts.push(mkSpan("live-st", "📜 " + (s.grow.title ? "「" + s.grow.title + "」 " : "") + "세션 로그로 성공 체크를 받았어요 · " + (s.grow.list.join(", ") || "맞는 기능 없음")));
     box.replaceChildren(...parts);
+  }
+
+  // ---- 플레이어끼리 기능 보기: 키퍼가 보드에서 켜면, 같은 탁 플레이어가 찍은 기능이 기능 표 위에 읽기 전용으로 보임 ----
+  var liveShare = {}; // 탁 → { on, list, off, offList, err }
+  // 남에게 보여 줄 것만 추림: 이름·플레이어·포인트(직업·취미/관심·성장)를 넣은 기능과 합계. 능력치·배경·소지품 등은 안 담음
+  function liveShareData(c) {
+    return withChar(c, () => {
+      const skills = [];
+      const add = (label, total, x) => { if (label && x && (x.job || x.hobby || x.grow)) skills.push([String(label).slice(0, 40), total]); };
+      SKILLS.forEach(s0 => {
+        add(skillLabel(s0), skillTotal(s0), peekSkill(s0.id));
+        dupsOf(s0.id).forEach(x => add(extraLabel(x), extraTotal(x), x));
+      });
+      C.extra.filter(x => !x.dup).forEach(x => add(extraLabel(x), extraTotal(x), x));
+      return { app: SHARE_APP, name: String(c.prof.name || "").slice(0, 60), player: String(c.prof.player || "").slice(0, 60), skills: skills.slice(0, 120) };
+    });
+  }
+  function liveWatchShareFor(t) {
+    if (!LIVE) return;
+    const w = liveShare[t];
+    if (w) { if (w.on && w.err) liveListShare(t); return; }
+    const n = liveShare[t] = { on: false, list: [], off: null, offList: null, err: false };
+    n.off = LIVE.watchShareOn(t, on => {
+      n.on = on;
+      if (on) liveListShare(t);
+      else { if (n.offList) n.offList(); n.offList = null; n.list = []; }
+      paintLive();
+    });
+  }
+  function liveListShare(t) {
+    const w = liveShare[t];
+    if (!w) return;
+    if (w.offList) w.offList();
+    w.err = false;
+    w.offList = LIVE.watchShares(t, list => { w.list = list; paintLiveShare(); }, () => { w.err = true; w.list = []; paintLiveShare(); });
+  }
+  // 그 탁에 붙은 시트가 더 없으면 그만 봄
+  function liveStopShare(t) {
+    const w = liveShare[t];
+    if (!w || Object.values(liveMap).some(v => v.t === t)) return;
+    if (w.off) w.off();
+    if (w.offList) w.offList();
+    delete liveShare[t];
+  }
+  function paintLiveShare() {
+    let box = $("liveShareBox");
+    const v = LIVE && C && !viewMode ? liveMap[C.id] : null, w = v && liveShare[v.t];
+    if (!w || !w.on) { if (box) box.hidden = true; return; }
+    if (!box) {
+      box = document.createElement("details");
+      box.className = "recbar livebar sharebox";
+      box.id = "liveShareBox";
+      box.open = true;
+      box.dataset.html2canvasIgnore = "";
+      $("points").before(box);
+    }
+    box.hidden = false;
+    const others = w.list.filter(x => x.cid !== C.id).sort((a, b) => (a.name || "힣").localeCompare(b.name || "힣", "ko"));
+    const sig = JSON.stringify([w.err, others]);
+    if (box.dataset.sig === sig) return; // 내 시트를 고칠 때마다 다시 그리지 않게
+    box.dataset.sig = sig;
+    const sum0 = document.createElement("summary");
+    sum0.append(Object.assign(document.createElement("b"), { textContent: "👥 같은 탁 플레이어가 찍은 기능" }), mkSpan("sb-n", others.length + "명 · 보기만 돼요"));
+    const rows = others.map(x => {
+      const row = document.createElement("div");
+      row.className = "sb-who";
+      const h = document.createElement("div");
+      h.className = "sb-name";
+      h.append(Object.assign(document.createElement("b"), { textContent: x.name || "이름 없음" }));
+      if (x.player) h.append(mkSpan("", x.player));
+      if (x.app !== SHARE_APP) h.append(mkSpan("", x.app === "coc7-chara-sheet" ? "7판" : "6판"));
+      const chips = document.createElement("div");
+      chips.className = "sb-chips";
+      x.skills.slice().sort((a, b) => (b[1] || 0) - (a[1] || 0)).forEach(([label, n]) => {
+        const s = mkSpan("sb-chip", label + " ");
+        s.append(Object.assign(document.createElement("b"), { textContent: n == null ? "–" : String(n) }));
+        chips.append(s);
+      });
+      if (!x.skills.length) chips.append(mkSpan("sb-none", "아직 찍은 기능이 없어요"));
+      row.append(h, chips);
+      return row;
+    });
+    box.replaceChildren(sum0, ...(rows.length ? rows : [mkSpan("sb-none", w.err ? "불러오지 못했어요. 새로 고침(F5) 해 주세요." : "아직 다른 플레이어가 없어요.")]));
   }
 
   // ---- 키퍼: 보드 위 「탁」 탭 ----
@@ -3963,10 +4122,12 @@ window.CocLive = (() => {
     loadLiveTables();
     liveTables.forEach(tb => {
       if (liveWatch[tb.t]) return;
-      liveRows[tb.t] = { rows: [], other: 0, err: "", loading: true, locked: false };
-      liveWatch[tb.t] = LIVE.watchTable(tb.t, tb.k, list => liveGot(tb.t, list),
+      liveRows[tb.t] = { rows: [], other: 0, err: "", loading: true, locked: false, share: false };
+      const offShare = LIVE.watchShareOn(tb.t, on => { if (liveRows[tb.t]) { liveRows[tb.t].share = on; liveRepaint(); } });
+      const offTable = LIVE.watchTable(tb.t, tb.k, list => liveGot(tb.t, list),
         err => { liveRows[tb.t] = Object.assign(liveRows[tb.t] || { rows: [], other: 0 }, { err, loading: false }); liveRepaint(); },
         locked => { if (liveRows[tb.t]) { liveRows[tb.t].locked = locked; liveRepaint(); } });
+      liveWatch[tb.t] = () => { offShare(); offTable(); };
     });
     if (liveTables.length) liveEnsureConn();
   }
@@ -3985,7 +4146,7 @@ window.CocLive = (() => {
     });
     const rows = [...best.values()].sort((a, b) => (a.c.createdAt || 0) - (b.c.createdAt || 0))
       .map(x => ({ e: { key: "L:" + t + ":" + x.cid, src: "live", t, uid: x.uid, cid: x.cid, at: x.at }, c: normalize(x.c) }));
-    liveRows[t] = { rows, other: others.size, err: "", loading: false, locked: !!(liveRows[t] && liveRows[t].locked) };
+    liveRows[t] = { rows, other: others.size, err: "", loading: false, locked: !!(liveRows[t] && liveRows[t].locked), share: !!(liveRows[t] && liveRows[t].share) };
     liveRepaint();
   }
   // 여러 번 몰려와도 한 번만 다시 그림. requestAnimationFrame은 뒤에 깔린 탭에서 안 돌아서 타이머로(뒤 탭에서도 갱신)
@@ -4047,6 +4208,16 @@ window.CocLive = (() => {
     });
     const name = "「" + (tb.title || "이름 없음") + "」";
     if (r.rows.length) { liveGrowInput(tb.t); btn("📜 세션 로그로 성장 체크", () => liveGrowPick(tb.t)); }
+    // 플레이어끼리 기능 보기: 글자·색으로 켜짐/꺼짐이 바로 보이게
+    const sh = Object.assign(document.createElement("button"), { type: "button", className: "btn small tgl", textContent: "👥 플레이어끼리 기능 보기 " + (r.share ? "켜짐" : "꺼짐") });
+    sh.setAttribute("aria-pressed", r.share ? "true" : "false");
+    sh.title = r.share ? "같은 탁 플레이어끼리 서로 찍은 기능을 볼 수 있어요 — 누르면 꺼요" : "플레이어끼리 서로 못 봐요 — 누르면 켜요";
+    sh.addEventListener("click", async () => {
+      const on = !r.share;
+      if (on && !(await askConfirm("플레이어끼리 기능 보기를 켤까요?", name + " 탁 플레이어들이 서로의 캐릭터 이름·플레이어 이름과 찍은 기능·수치를 볼 수 있어요(고치진 못해요). 능력치·배경·소지품은 안 보여요. 은닉 탁이면 켜기 전에 한 번 더 생각해 주세요 — 끄면 바로 안 보이지만, 이미 본 건 되돌릴 수 없어요.", "켜기"))) return;
+      LIVE.setShare(tb.t, on).then(() => setStatus(name + " 탁의 플레이어끼리 기능 보기를 " + (on ? "켰어요." : "껐어요. 이제 서로 못 봐요.")), err => setStatus("바꾸지 못했어요 — " + LIVE.why(err), true));
+    });
+    acts.appendChild(sh);
     if (!r.locked) btn("🔒 탁 잠그기", async () => {
       if (!(await askConfirm(name + " 탁을 잠글까요?", "세션이 끝났을 때 쓰세요. 지금 시트들이 이 보드에 그대로 남고, 플레이어가 나중에 시트를 고쳐도(성장·다른 키퍼 탁에 데려가기 등) 이 탁엔 안 올라와요. 「잠금 풀기」로 되돌릴 수 있어요.", "잠그기"))) return;
       LIVE.lockTable(tb.t, true).then(() => setStatus(name + " 탁을 잠갔어요. 보드엔 지금 시트가 남아요."), err => setStatus("잠그지 못했어요 — " + LIVE.why(err), true));
