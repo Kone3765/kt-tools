@@ -9,8 +9,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <style>
-/* 플레이어 보드: 같은 탁 플레이어끼리 찍은 기능을 보는 페이지(보기만). 탁마다 하나, 6판·7판 공용.
-   켜고 끄는 건 키퍼 보드의 스위치(so/<탁>). 내용은 s/<탁>(이름·플레이어·찍은 기능만). 이 탁에 시트를 올린 브라우저(와 키퍼)만 읽힘 — 서버 규칙이 막음
+/* 플레이어 보드: 같은 탁 플레이어끼리 능력치·상태·기능을 보는 페이지(보기만, 키퍼 보드에서 굴림·검증을 뺀 것). 탁마다 하나, 6판·7판 공용.
+   켜고 끄는 건 키퍼 보드의 스위치(so/<탁>). 내용은 s/<탁>(live.js shareClean 모양). 이 탁에 시트를 올린 브라우저(와 키퍼)만 읽힘 — 서버 규칙이 막음
    탁 목록: 이 브라우저의 연동 목록(coc6·coc7-chara-sheet-v1:live) + 키퍼 탁 목록(coc-live-tables-v1) + 주소 #t.<탁>[.<탁 이름>]
    빌드: _build/live/home_build.py → 웹판/pb.html */
 :root {
@@ -24,7 +24,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
-.wrap { max-width: 1080px; margin: 0 auto; padding: 28px max(16px, env(safe-area-inset-right, 0px)) 56px max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 14px; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 28px max(16px, env(safe-area-inset-right, 0px)) 56px max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 14px; }
 .wrap > * { min-width: 0; }
 header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .eyebrow { margin: 0 0 2px; font-size: 12px; letter-spacing: .08em; color: var(--muted); }
@@ -34,6 +34,8 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
 .btn:focus-visible, .tabs button:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; }
 .tabs button { flex: none; font: inherit; font-size: 14.5px; font-weight: 700; padding: 8px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.tabs small { margin-left: 7px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.tabs small.on { color: var(--accent); font-weight: 700; }
 .tabs button[aria-selected="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .state { font-size: 14px; font-weight: 600; color: var(--accent); }
@@ -42,20 +44,48 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
 .seg button { font: inherit; font-size: 14px; border: 0; background: transparent; color: var(--ink); padding: 7px 14px; cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-pressed="true"] { background: var(--accent-soft); font-weight: 700; color: var(--accent); }
-.people { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; align-items: start; }
-.who { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; min-width: 0; }
-.who.me { border-color: var(--accent); }
-.nm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.nm b { font-size: 17px; overflow-wrap: anywhere; }
-.nm span { font-size: 13px; color: var(--muted); }
-.tag { font-size: 12px !important; font-weight: 700; color: var(--accent) !important; background: var(--accent-soft); border-radius: 4px; padding: 0 7px; }
-.chips { display: flex; flex-wrap: wrap; gap: 5px 6px; }
-.chip { font-size: 13.5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; }
-.chip b { font-family: var(--font-num); font-weight: 600; }
+.people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); gap: 14px; align-items: start; }
+.who { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 12px; min-width: 0; }
+.who.me { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.nm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.nm b { font-family: var(--font-display); font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.nm span { font-size: 13.5px; color: var(--muted); }
+.nm .meta { flex-basis: 100%; font-size: 13px; overflow-wrap: anywhere; }
+.nm .tag { font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 7px; }
+.nm .mad { font-size: 12px; font-weight: 700; color: var(--neg); border: 1px solid currentColor; border-radius: 4px; padding: 0 7px; }
+.sts { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; }
+.sts > div { border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; display: grid; }
+.sts span, .abs span { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sts b { font-family: var(--font-num); font-size: 19px; font-weight: 600; white-space: nowrap; }
+.sts b small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.sts .down b { color: var(--neg); }
+.abs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.abs > div { background: var(--surface-2); border-radius: 7px; padding: 4px 8px; display: grid; }
+.abs b { font-family: var(--font-num); font-size: 17px; font-weight: 600; }
+.sub { margin: 0; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.sub b { color: var(--ink); font-weight: 600; }
+.who h3 { margin: 0 0 2px; font-size: 13.5px; font-weight: 700; color: var(--accent); }
+.rows { font-size: 14px; }
+.rows > div { display: grid; grid-template-columns: minmax(0, 1fr) auto 2.6em; align-items: baseline; gap: 10px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.rows > div:last-child { border-bottom: 0; }
+.rows span { overflow-wrap: anywhere; }
+.rows small { font-size: 12px; color: var(--muted); text-align: right; }
+.rows b { font-family: var(--font-num); font-weight: 600; text-align: right; }
+.rows.wp > div { grid-template-columns: minmax(0, 1fr) auto; }
+.bg { display: grid; gap: 8px; }
+.bg h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.bg p { margin: 0; font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bg summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); border-radius: 4px; }
+.bg summary:hover { color: var(--accent); }
+.bg summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bg summary em { display: block; font-style: normal; font-weight: 400; font-size: 14px; color: var(--ink); line-height: 1.6; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.bg details[open] summary em { display: none; }
+.bg details p { margin-top: 4px; }
+.ok { color: var(--accent); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .none { font-size: 13.5px; color: var(--muted); }
 .tbox { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 14px; }
-th, td { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap; }
+th, td { padding: 7px 9px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap; }
 tbody tr:last-child > * { border-bottom: 0; }
 thead th { background: var(--surface-2); font-weight: 600; vertical-align: bottom; }
 thead th small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
@@ -63,6 +93,10 @@ th:first-child { position: sticky; left: 0; text-align: left; background: var(--
 thead th:first-child { background: var(--surface-2); }
 td { font-family: var(--font-num); }
 td.no { color: var(--line); }
+.ttl { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--accent); }
+.tbox + .ttl { margin-top: 16px; }
+th small.pl { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+td.down { color: var(--neg); font-weight: 600; }
 td.top { font-weight: 600; color: var(--accent); background: var(--accent-soft); }
 .empty { margin: 0; padding: 28px 16px; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; }
 .foot { font-size: 13px; color: var(--muted); margin: 0; }
@@ -73,7 +107,7 @@ td.top { font-weight: 600; color: var(--accent); background: var(--accent-soft);
 <main class="wrap">
   <header>
     <div>
-      <p class="eyebrow">같은 탁 플레이어가 찍은 기능 · 보기만 돼요</p>
+      <p class="eyebrow">같은 탁 플레이어 캐릭터 · 보기만 돼요</p>
       <h1>플레이어 보드</h1>
     </div>
     <a class="btn" href="./">← 내 캐릭터</a>
@@ -83,11 +117,13 @@ td.top { font-weight: 600; color: var(--accent); background: var(--accent-soft);
     <span class="state" id="state" role="status" aria-live="polite"></span>
     <div class="seg" id="seg" role="group" aria-label="보는 방법" hidden>
       <button type="button" data-v="who">사람별</button>
-      <button type="button" data-v="skill">기능별</button>
+      <button type="button" data-v="stat">능력치 비교</button>
+      <button type="button" data-v="skill">기능 비교</button>
     </div>
   </div>
+  <p class="foot" id="note" hidden></p>
   <div id="body"></div>
-  <p class="foot">캐릭터 이름·플레이어 이름과 포인트를 넣은 기능·수치만 나와요. 능력치·배경·소지품은 안 보여요. 누가 시트를 고치면 바로 바뀌어요.</p>
+  <p class="foot">누가 시트를 고치면 바로 바뀌어요. 굴림 기록·소지품은 안 보여요. 같은 탁인데 안 보이는 사람은 그 사람이 시트를 한 번 새로 고침(F5)하거나 키퍼가 이 보드를 열면 나와요.</p>
 </main>
 <script>
 // ===== 실시간 키퍼 보드 (Firebase Realtime Database) =====
@@ -99,7 +135,7 @@ td.top { font-weight: 600; color: var(--accent); background: var(--accent-soft);
 //   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
 //   g/<탁>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
 //   so/<탁>         = true (키퍼가 플레이어 보드를 켬)
-//   s/<탁>/<uid>/<캐릭터 id> = { d: {app, name, player, skills: [[기능, 수치]]} JSON, at } (찍은 기능만 추린 것 — so가 true일 때만 그 탁에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
+//   s/<탁>/<uid>/<캐릭터 id> = { d: JSON(shareClean 모양: 이름·능력치·상태·기능 포인트·무기·시나리오 제목 — 굴림 기록·소지품은 없음), at }. 배경·메모는 길어서 <캐릭터 id>~1, ~2 … 칸에 나눠 담음(한 칸 12,000자 한도) (so가 true일 때만 그 탁에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
 //   u/<uid>/<캐릭터 id> = { d, u, at, app }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
 //   ut/<uid>        = 키퍼 탁 목록 JSON (구글 로그인한 키퍼 — 다른 기기에서도 보드 탭이 생기게)
 // 로그인: 기본은 익명(브라우저마다 uid 하나). 「구글로 로그인」은 선택 — 익명 계정에 구글을 이어 붙여서 uid가 그대로 유지됨
@@ -181,6 +217,7 @@ window.CocLive = (() => {
     if (/popup-closed-by-user|cancelled-popup-request|user-cancelled/i.test(s)) return "로그인 창을 닫았어요";
     if (/popup-blocked/i.test(s)) return "브라우저가 로그인 창(팝업)을 막았어요 — 이 사이트 팝업을 허용해 주세요";
     if (/unauthorized-domain/i.test(s)) return "Firebase 「승인된 도메인」에 이 사이트 주소가 없어요";
+    if (/LOGGED_OUT/.test(s)) return "구글 로그인이 풀려 있어요. 다시 로그인한 뒤 지워 주세요";
     if (/NOT_READY/.test(s)) return "아직 준비 중이에요 — 잠시 뒤 다시 눌러 주세요";
     return "연결하지 못했어요 (" + s.slice(0, 80) + ")";
   };
@@ -250,7 +287,7 @@ window.CocLive = (() => {
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
     const { D, db } = await init();
-    try { await D.remove(D.ref(db, "s/" + t + "/" + uid + "/" + cid)); } catch (e) {}
+    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries(Object.keys(shareNodes(cid, {}, 0)).map(k => [k, null]))); } catch (e) {}
     await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
   }
   // 탁 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
@@ -285,7 +322,37 @@ window.CocLive = (() => {
     init().then(({ D, db }) => { if (!dead) off = D.onValue(D.ref(db, "so/" + t), s => cb(s.val() === true), () => cb(false)); }, () => cb(false));
     return () => { dead = true; if (off) off(); };
   }
-  // 찍은 기능만 추린 것 올리기. 꺼져 있어도 올려 둠(규칙이 막아서 못 읽음) → 키퍼가 켜면 시트를 닫은 사람 것도 바로 보임
+  // 남이 올린 값이라 글자·숫자만 정해진 길이로 추림. 옛 버전이 올린 것(기능만 있음)도 읽힘. shareClean(shareClean(x)) = shareClean(x)
+  function shareClean(o) {
+    const s = (v, n) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "").slice(0, n), num = v => (Number.isFinite(v) ? v : null);
+    const rows = (v, n, f) => (Array.isArray(v) ? v : []).filter(Array.isArray).slice(0, n).map(f);
+    return { app: s(o.app, 30), name: s(o.name, 60), player: s(o.player, 60), meta: s(o.meta, 160), quote: s(o.quote, 120),
+      ab: rows(o.ab, 12, x => [s(x[0], 20), num(x[1])]), info: rows(o.info, 8, x => [s(x[0], 20), s(x[1], 40)]),
+      st: rows(o.st, 6, x => [s(x[0], 10), num(x[1]), num(x[2])]), mad: s(o.mad, 40),
+      // [기능, 합계, 직업, 취미·관심, 성장, 성공 체크]
+      skills: rows(o.skills, 120, x => [s(x[0], 40), num(x[1]), num(x[2]) || 0, num(x[3]) || 0, num(x[4]) || 0, x[5] ? 1 : 0]),
+      wp: rows(o.wp, 20, x => [s(x[0], 60), s(x[1], 40)]), scen: (Array.isArray(o.scen) ? o.scen : []).slice(-40).map(x => s(x, 60)).filter(Boolean),
+      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]) };
+  }
+  // 배경·메모(bg)는 한 칸 한도를 넘을 수 있어 JSON을 잘라서 <id>~1 … ~SHARE_PARTS 에 담고, 한 번에(update) 같이 씀. 안 쓰는 칸은 지움
+  const SHARE_PARTS = 9, SHARE_LEN = 11000;
+  function shareNodes(cid, data, at) {
+    const o = shareClean(data), bg = o.bg, parts = [], out = {};
+    delete o.bg;
+    if (bg.length && cid.length <= 38) {
+      const text = JSON.stringify(bg);
+      for (let i = 0; i < text.length && parts.length < SHARE_PARTS;) {
+        let n = Math.min(SHARE_LEN, text.length - i);
+        if (/[\uD800-\uDBFF]/.test(text[i + n - 1])) n--; // 이모지 가운데를 자르지 않게
+        parts.push(text.slice(i, i + n));
+        i += n;
+      }
+    }
+    out[cid] = { d: JSON.stringify(Object.assign(o, parts.length ? { n: parts.length } : {})), at };
+    if (cid.length <= 38) for (let i = 0; i < SHARE_PARTS; i++) out[cid + "~" + (i + 1)] = parts[i] ? { d: parts[i], at } : null;
+    return out;
+  }
+  // 추린 것 올리기. 꺼져 있어도 올려 둠(규칙이 막아서 못 읽음) → 키퍼가 켜면 시트를 닫은 사람 것도 바로 보임
   const lastShare = new Map();
   async function pushShare(t, cid, data) {
     const d = JSON.stringify(data), key = t + "/" + cid;
@@ -293,16 +360,16 @@ window.CocLive = (() => {
     lastShare.set(key, d);
     try {
       const { D, db, uid } = await init();
-      await D.set(D.ref(db, "s/" + t + "/" + uid + "/" + cid), { d, at: D.serverTimestamp() });
+      await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
       return true;
     } catch (e) { lastShare.delete(key); throw e; }
   }
   // 키퍼가 대신 올림: 이 기능이 생기기 전에 들어왔거나 잠긴 탁의 시트도 보이게
   async function pushShareFor(t, uid, cid, data) {
     const { D, db } = await init();
-    await D.set(D.ref(db, "s/" + t + "/" + uid + "/" + cid), { d: JSON.stringify(data), at: D.serverTimestamp() });
+    await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
   }
-  // cb([{cid, at, app, name, player, skills: [[기능, 수치]]}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
+  // cb([{cid, at, ...shareClean}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
   function watchShares(t, cb, onErr) {
     let off = null, dead = false;
     init().then(({ D, db }) => {
@@ -311,14 +378,15 @@ window.CocLive = (() => {
         const best = new Map();
         snap.forEach(u => {
           u.forEach(ch => {
+            if (ch.key.includes("~")) return; // 배경·메모 조각
             const v = ch.val() || {};
             let o = null;
             try { o = JSON.parse(v.d); } catch (e) {}
             if (!o || !Array.isArray(o.skills)) return;
             const at = Number(v.at) || 0, p = best.get(ch.key);
             if (p && p.at >= at) return;
-            best.set(ch.key, { cid: ch.key, at, app: String(o.app || ""), name: String(o.name || ""), player: String(o.player || ""),
-              skills: o.skills.filter(Array.isArray).map(x => [String(x[0] || ""), Number.isFinite(x[1]) ? x[1] : null]) });
+            if (o.n > 0 && o.n <= SHARE_PARTS) try { let x = ""; for (let i = 1; i <= o.n; i++) x += u.child(ch.key + "~" + i + "/d").val(); o.bg = JSON.parse(x); } catch (e) {}
+            best.set(ch.key, Object.assign(shareClean(o), { cid: ch.key, at }));
           });
         });
         cb([...best.values()]);
@@ -377,6 +445,9 @@ window.CocLive = (() => {
   // ---- 계정 백업(구글 로그인했을 때만) ----
   const bk = new Map();
   const googleUser = () => { const u = authNow && authNow.auth.currentUser; return u && !u.isAnonymous ? u : null; };
+  // 계정에서 지운 시트는 u/<uid>/<id> 자리에 지운 시각(x)만 남김: 그 캐릭터가 남아 있는 다른 기기·브라우저가 열자마자 다시 올려서
+  // 「지워도 되살아나던」 문제(2026-12-19 제보). 지운 뒤에 고친 시트만 다시 백업함
+  const bkDead = new Map();
   async function backupChar(app, c) {
     await loadAuth();
     const u = googleUser();
@@ -388,10 +459,13 @@ window.CocLive = (() => {
     bk.set(c.id, { d, img });
     try {
       const { D, db } = authNow;
+      if (!bkDead.has(c.id)) { const v = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/x"))).val()) || 0; if (!bkDead.has(c.id)) bkDead.set(c.id, v); }
+      if (bkDead.get(c.id) && bkDead.get(c.id) >= (Number(c.updatedAt) || 0)) return false;
       const upd = {};
       upd["u/" + u.uid + "/" + c.id] = { d, u: Number(c.updatedAt) || 0, at: D.serverTimestamp(), app };
       if (prev.img !== img) upd["ui/" + u.uid + "/" + c.id] = img || null;
       await D.update(D.ref(db), upd);
+      bkDead.set(c.id, 0);
       return true;
     } catch (e) { bk.delete(c.id); throw e; }
   }
@@ -418,14 +492,20 @@ window.CocLive = (() => {
     return String((await D.get(D.ref(db, "ui/" + u.uid + "/" + cid))).val() || "");
   }
   async function dropBackup(cid) {
+    await loadAuth();
     const u = googleUser();
-    if (!u) return;
-    const { D, db } = authNow;
-    const upd = {};
-    upd["u/" + u.uid + "/" + cid] = null;
-    upd["ui/" + u.uid + "/" + cid] = null;
-    await D.update(D.ref(db), upd);
-    bk.delete(cid);
+    if (!u) throw new Error("LOGGED_OUT");
+    const { D, db } = authNow, was = bkDead.get(cid);
+    bkDead.set(cid, Date.now()); // 이 페이지가 보내려던 백업부터 막음
+    try {
+      const last = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + cid + "/u"))).val()) || 0, x = Math.max(Date.now(), last);
+      bkDead.set(cid, x);
+      const upd = {};
+      upd["u/" + u.uid + "/" + cid] = { d: "{}", u: x, at: D.serverTimestamp(), x };
+      upd["ui/" + u.uid + "/" + cid] = null;
+      await D.update(D.ref(db), upd);
+      bk.delete(cid);
+    } catch (e) { if (was === undefined) bkDead.delete(cid); else bkDead.set(cid, was); throw e; }
   }
   // 키퍼 탁 목록: { list: [{t,k,title,at}], gone: [지운 탁 코드] }
   async function loadAcctTables() {
@@ -447,7 +527,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
@@ -458,23 +538,27 @@ window.CocLive = (() => {
   const T_RE = /^[A-Za-z0-9_-]{8,24}$/;
   const readJson = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  let view = "who", cur = "", on = null, list = null, err = "", offOn = null, offList = null;
+  let view = "who", cur = "", on = null, list = null, err = "", offList = null, picked = false;
+  const states = new Map(), watching = new Map(); // 탁 → 켜짐(true/false, 아직 모르면 없음)
+  let roster = null, offRoster = null, syncAt = 0; // 키퍼일 때: 이 탁에 들어온 시트 전부
+  const synced = new Set();
   const pref = readJson("coc-pboard-v1");
-  if (pref && pref.view === "skill") view = "skill";
+  if (pref && ["skill", "stat"].includes(pref.view)) view = pref.view;
 
   // 이 브라우저가 아는 탁: 시트를 연결한 탁(내 캐릭터 id도 같이) → 키퍼로 만든 탁 → 주소로 온 탁
   function tables() {
     const out = new Map();
-    const put = (t, title, cid) => {
+    const put = (t, title, cid, k) => {
       if (!T_RE.test(String(t))) return;
-      const x = out.get(t) || { t, title: "", mine: new Set() };
+      const x = out.get(t) || { t, title: "", mine: new Set(), eds: new Map(), k: "" };
+      if (k) x.k = k;
       if (title && !x.title) x.title = String(title).slice(0, 40);
       if (cid) x.mine.add(cid);
       out.set(t, x);
     };
-    ["coc6-chara-sheet-v1:live", "coc7-chara-sheet-v1:live"].forEach(k => Object.entries(readJson(k) || {}).forEach(([cid, v]) => { if (v) put(v.t, v.title, cid); }));
+    ["6", "7"].forEach(ed => Object.entries(readJson("coc" + ed + "-chara-sheet-v1:live") || {}).forEach(([cid, v]) => { if (v) { put(v.t, v.title, cid); if (!v.off && out.has(v.t)) out.get(v.t).eds.set(cid, ed); } }));
     const kp = readJson("coc-live-tables-v1");
-    (Array.isArray(kp) ? kp : []).forEach(x => { if (x) put(x.t, x.title); });
+    (Array.isArray(kp) ? kp : []).forEach(x => { if (x) put(x.t, x.title, "", LIVE && LIVE.K_RE.test(x.k) ? x.k : ""); });
     const m = location.hash.match(/^#t\.([A-Za-z0-9_-]{8,24})(?:\.([A-Za-z0-9_-]*))?$/);
     if (m) {
       let title = "";
@@ -486,40 +570,159 @@ window.CocLive = (() => {
   const fromHash = () => (location.hash.match(/^#t\.([A-Za-z0-9_-]{8,24})/) || [])[1] || "";
 
   function pick(t) {
-    if (offOn) offOn();
     if (offList) offList();
-    offOn = offList = null;
-    cur = t; on = null; list = null; err = "";
+    if (offRoster) offRoster();
+    offList = offRoster = null;
+    cur = t; on = null; list = null; err = ""; roster = null;
+    if (t && LIVE) {
+      const me = tables().find(x => x.t === t);
+      if (me && me.k) offRoster = LIVE.watchTable(t, me.k, rows => { if (cur === t) { roster = [...new Map(rows.map(x => [x.cid, { cid: x.cid, ed: /coc7/.test(x.app) ? "7" : "6", name: (x.c.prof && x.c.prof.name) || "이름 없음" }])).values()]; fill(); paint(); } }, () => {});
+      if (states.has(t)) turn(states.get(t));
+    }
     paint();
-    if (!t || !LIVE) return;
-    offOn = LIVE.watchShareOn(t, v => {
-      if (cur !== t) return;
-      on = v;
-      if (offList) offList();
-      offList = null;
-      list = null; err = "";
-      if (v) offList = LIVE.watchShares(t, x => { if (cur === t) { list = x; err = ""; paint(); } }, e => { if (cur === t) { err = e; paint(); } });
-      paint();
+  }
+  // 고른 탁이 켜짐/꺼짐으로 바뀜
+  function turn(v) {
+    const t = cur;
+    on = v;
+    if (offList) offList();
+    offList = null; list = null; err = "";
+    if (v) offList = LIVE.watchShares(t, x => { if (cur === t) { list = x; err = ""; fill(); paint(); } }, e => { if (cur === t) { err = e; paint(); } });
+  }
+  // 아는 탁마다 켜짐/꺼짐을 지켜봄. 따로 고른 게 없으면 켜진 탁을 먼저 보여 줌
+  function watchAll() {
+    if (!LIVE) return;
+    tables().forEach(x => {
+      if (watching.has(x.t)) return;
+      watching.set(x.t, LIVE.watchShareOn(x.t, v => {
+        states.set(x.t, v);
+        if (x.t === cur) turn(v);
+        else if (v && !picked && states.get(cur) === false) { pick(x.t); return; }
+        if (!picked && x.t === cur && !v) { const up = tables().find(y => states.get(y.t)); if (up) { pick(up.t); return; } }
+        paint();
+      }));
+    });
+  }
+  // 보드에서 빠진 시트(이 기능이 생기기 전에 들어온 것 등)를 채움: 숨은 창으로 그 판 시트를 잠깐 열면 시트 쪽 코드가 올려 줌
+  const stale = cid => { const x = (list || []).find(y => y.cid === cid); return !x || !x.ab.length; };
+  function missing() {
+    const me = tables().find(x => x.t === cur);
+    if (!on || !list || err || !me) return [];
+    return roster ? roster.filter(x => stale(x.cid)) : [...me.eds].filter(([cid]) => stale(cid)).map(([cid, ed]) => ({ cid, ed, name: "" }));
+  }
+  function fill() {
+    if (window.parent !== window) return;
+    new Set(missing().map(x => x.ed)).forEach(ed => {
+      const key = cur + ed;
+      if (synced.has(key)) return;
+      synced.add(key);
+      syncAt = Date.now();
+      const f = document.createElement("iframe");
+      f.hidden = true; f.title = ""; f.tabIndex = -1; f.setAttribute("aria-hidden", "true");
+      f.src = "s" + ed + ".html#sync";
+      document.body.append(f);
+      setTimeout(() => { f.remove(); paint(); }, 25000);
     });
   }
 
   const byName = (a, b) => (a.name || "힣").localeCompare(b.name || "힣", "ko");
+  const sorted = mine => list.slice().sort((a, b) => mine.has(b.cid) - mine.has(a.cid) || byName(a, b));
+  const opened = new Set();
+  const show = n => (n == null ? "–" : String(n));
+  const down = ([, cur, max]) => cur != null && max != null && cur < max;
   function people(mine) {
     const box = el("div", "people");
-    box.append(...list.slice().sort((a, b) => mine.has(b.cid) - mine.has(a.cid) || byName(a, b)).map(x => {
-      const w = el("section", "who" + (mine.has(x.cid) ? " me" : "")), nm = el("div", "nm"), chips = el("div", "chips");
+    box.append(...sorted(mine).map(x => {
+      const w = el("section", "who" + (mine.has(x.cid) ? " me" : "")), nm = el("div", "nm");
       nm.append(el("b", "", x.name || "이름 없음"));
       if (x.player) nm.append(el("span", "", x.player));
       if (mine.has(x.cid)) nm.append(el("span", "tag", "나"));
-      x.skills.slice().sort((a, b) => (b[1] || 0) - (a[1] || 0)).forEach(([s, n]) => { const c = el("span", "chip", s + " "); c.append(el("b", "", n == null ? "–" : n)); chips.append(c); });
-      if (!x.skills.length) chips.append(el("span", "none", "아직 찍은 기능이 없어요"));
-      w.append(nm, chips);
+      if (x.mad) nm.append(el("span", "mad", x.mad));
+      if (x.meta) nm.append(el("span", "meta", x.meta));
+      if (x.quote) nm.append(el("span", "meta", "「" + x.quote + "」"));
+      w.append(nm);
+      if (x.st.length) {
+        const g = el("div", "sts");
+        // 이성은 최대치까지 차 있는 게 보통이 아니라서 줄었다는 색을 안 씀
+        g.append(...x.st.map(r => { const d = el("div", down(r) && !/이성|SAN/.test(r[0]) ? "down" : ""), b = el("b", "", show(r[1])); b.append(el("small", "", "/" + show(r[2]))); d.append(el("span", "", r[0]), b); return d; }));
+        w.append(g);
+      }
+      if (x.ab.length) {
+        const g = el("div", "abs");
+        g.append(...x.ab.map(r => { const d = el("div"); d.append(el("span", "", r[0]), el("b", "", show(r[1]))); return d; }));
+        w.append(g);
+      }
+      if (x.info.length) {
+        const p = el("p", "sub");
+        p.append(...x.info.map(r => { const s = el("span", "", r[0] + " "); s.append(el("b", "", r[1])); return s; }));
+        w.append(p);
+      }
+      const part = (title, body) => { const s = el("div"); s.append(el("h3", "", title), body); w.append(s); };
+      const hobby = /coc7/.test(x.app) ? "관심" : "취미";
+      if (x.skills.length) {
+        const l = el("div", "rows");
+        l.append(...x.skills.slice().sort((a, b) => (b[1] || 0) - (a[1] || 0)).map(([s, n, j, h, g, ok]) => {
+          const d = el("div"), name = el("span", "", s);
+          if (ok) name.append(" ", el("span", "ok", "✔성공"));
+          d.append(name, el("small", "", [j && "직업 " + j, h && hobby + " " + h, g && "성장 " + (g > 0 ? "+" : "") + g].filter(Boolean).join(" · ")), el("b", "", show(n)));
+          return d;
+        }));
+        part("찍은 기능", l);
+      } else part("찍은 기능", el("span", "none", "아직 없어요"));
+      if (x.wp.length) {
+        const l = el("div", "rows wp");
+        l.append(...x.wp.map(r => { const d = el("div"); d.append(el("span", "", r[0]), el("b", "", r[1])); return d; }));
+        part("무기", l);
+      }
+      if (x.bg.length) {
+        // 긴 글은 두 줄만 보이고 누르면 펼쳐짐. 누가 시트를 고쳐 다시 그려도 펼친 건 그대로(opened)
+        const l = el("div", "bg");
+        l.append(...x.bg.map(([label, text]) => {
+          if (text.length <= 120 && text.split("\n").length <= 4) { const d = el("div"); d.append(el("h4", "", label), el("p", "", text)); return d; }
+          const d = el("details"), s = el("summary", "", label + " · " + text.length.toLocaleString() + "자 — 눌러서 펼치기"), key = x.cid + "/" + label;
+          const name = on => { s.firstChild.textContent = label + (on ? " — 접기" : " · " + text.length.toLocaleString() + "자 — 눌러서 펼치기"); };
+          s.append(el("em", "", text.slice(0, 200)));
+          d.open = opened.has(key);
+          name(d.open);
+          d.addEventListener("toggle", () => { if (d.open) opened.add(key); else opened.delete(key); name(d.open); });
+          d.append(s, el("p", "", text));
+          return d;
+        }));
+        part("배경 · 메모", l);
+      }
+      if (x.scen.length) part("다녀온 시나리오", el("span", "none", x.scen.map(s => "「" + s + "」").join(" ")));
       return w;
     }));
     return box;
   }
+  // 능력치·상태를 한 표로(판마다 수치 단위가 달라서 6판·7판이 섞이면 표를 나눔)
+  function stats(mine) {
+    const out = document.createDocumentFragment(), all = sorted(mine), apps = [...new Set(all.map(x => x.app))];
+    apps.forEach(app => {
+      const who = all.filter(x => x.app === app), ref = who.find(x => x.ab.length);
+      if (apps.length > 1) out.append(el("p", "ttl", /coc7/.test(app) ? "7판" : "6판"));
+      if (!ref) { out.append(el("p", "empty", "아직 능력치가 안 올라왔어요. 그 시트를 한 번 열거나 키퍼가 키퍼 보드를 열면 나와요.")); return; }
+      const table = el("table"), hr = el("tr"), head = el("thead"), body = el("tbody"), top = ref.ab.map((_, i) => { const ns = who.map(x => x.ab[i] && x.ab[i][1]).filter(n => n != null); return ns.length > 1 ? Math.max(...ns) : null; });
+      hr.append(el("th", "", "캐릭터"), ...[...ref.st, ...ref.ab, ...ref.info].map(r => { const h = el("th", "", r[0]); h.scope = "col"; return h; }));
+      head.append(hr);
+      who.forEach(x => {
+        const tr = el("tr"), th = el("th", "", x.name || "이름 없음");
+        th.scope = "row";
+        th.append(el("small", "pl", mine.has(x.cid) ? "나" : x.player || "\u00a0"));
+        tr.append(th, ...ref.st.map((_, i) => { const r = x.st[i]; return r ? el("td", down(r) && !/이성|SAN/.test(r[0]) ? "down" : "", show(r[1]) + "/" + show(r[2])) : el("td", "no", "·"); }),
+          ...ref.ab.map((_, i) => { const r = x.ab[i]; return r ? el("td", r[1] != null && r[1] === top[i] ? "top" : "", show(r[1])) : el("td", "no", "·"); }),
+          ...ref.info.map((_, i) => { const r = x.info[i]; return r ? el("td", "", r[1]) : el("td", "no", "·"); }));
+        body.append(tr);
+      });
+      table.append(head, body);
+      const box = el("div", "tbox");
+      box.append(table);
+      out.append(box);
+    });
+    return out;
+  }
   function skills(mine) {
-    const who = list.slice().sort((a, b) => mine.has(b.cid) - mine.has(a.cid) || byName(a, b));
+    const who = sorted(mine);
     const rows = new Map();
     who.forEach((x, i) => x.skills.forEach(([s, n]) => { if (!rows.has(s)) rows.set(s, []); rows.get(s)[i] = n; }));
     if (!rows.size) return el("p", "empty", "아직 아무도 기능을 안 찍었어요.");
@@ -541,11 +744,12 @@ window.CocLive = (() => {
     const all = tables(), me = all.find(x => x.t === cur), nav = $("tabs");
     nav.hidden = !all.length;
     nav.replaceChildren(...all.map(x => {
-      const b = el("button", "", x.title || "이름 없는 탁");
+      const b = el("button", "", (x.title || "이름 없는 탁") + (all.some(y => y !== x && y.title === x.title) ? " (코드 " + x.t.slice(0, 4) + ")" : ""));
+      if (states.has(x.t)) b.append(el("small", states.get(x.t) ? "on" : "", states.get(x.t) ? "● 켜짐" : "꺼짐"));
       b.type = "button";
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", x.t === cur ? "true" : "false");
-      b.addEventListener("click", () => { if (x.t === cur) return; history.replaceState(null, "", "#t." + x.t); pick(x.t); });
+      b.addEventListener("click", () => { picked = true; if (x.t === cur) return; history.replaceState(null, "", "#t." + x.t); pick(x.t); });
       return b;
     }));
     document.title = (me && me.title ? me.title + " · " : "") + "플레이어 보드";
@@ -554,13 +758,18 @@ window.CocLive = (() => {
     $("seg").hidden = !ready || !list.length;
     document.querySelectorAll("#seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === view ? "true" : "false"));
     const say = t => box.replaceChildren(el("p", "empty", t));
+    // 키퍼에게만: 링크로 들어온 시트가 몇 장이고 누가 아직 안 보이는지
+    const note = $("note"), miss = roster ? missing() : [];
+    note.hidden = !roster;
+    if (roster) note.textContent = "키퍼 확인용 · 이 탁 링크로 들어온 시트 " + roster.length + "장" + (roster.length ? "(" + roster.map(x => x.name).join(", ") + ")" : "") +
+      (miss.length ? " — 아직 안 보이는 시트: " + miss.map(x => x.name).join(", ") + (Date.now() - syncAt < 24000 ? " (채우는 중…)" : " — 그 플레이어에게 시트를 새로 고침(F5)해 달라고 하세요.") : "");
     if (!cur) { st.textContent = ""; say("아직 들어간 탁이 없어요. 키퍼에게 받은 메이킹 링크로 시트를 만들면 그 탁의 플레이어 보드가 여기에 생겨요."); return; }
     if (on === null || (on && !list && !err)) { st.textContent = "불러오는 중…"; box.replaceChildren(); return; }
     if (!on) { st.textContent = "○ 꺼져 있어요"; say("키퍼가 이 탁의 플레이어 보드를 아직 안 켰어요. 켜면 새로 고치지 않아도 바로 나타나요."); return; }
     if (err) { st.textContent = "⚠ 볼 수 없어요"; say(/권한/.test(err) ? "이 탁에 시트를 올린 브라우저에서만 볼 수 있어요. 키퍼에게 받은 메이킹 링크로 시트를 만든 브라우저에서 열어 주세요." : err); return; }
     st.textContent = "● 실시간 · " + list.length + "명";
     if (!list.length) { say("아직 보이는 시트가 없어요."); return; }
-    box.replaceChildren((view === "skill" ? skills : people)(me ? me.mine : new Set()));
+    box.replaceChildren(({ skill: skills, stat: stats }[view] || people)(me ? me.mine : new Set()));
   }
   $("seg").addEventListener("click", e => {
     const b = e.target.closest("button");
@@ -569,10 +778,10 @@ window.CocLive = (() => {
     try { localStorage.setItem("coc-pboard-v1", JSON.stringify({ view })); } catch (e2) {}
     paint();
   });
-  const start = () => { const all = tables(), h = fromHash(); pick(h && all.some(x => x.t === h) ? h : all.length ? all[0].t : ""); };
+  const start = () => { const all = tables(), h = fromHash(); picked = !!h; pick(h && all.some(x => x.t === h) ? h : all.length ? all[0].t : ""); watchAll(); };
   window.addEventListener("hashchange", start);
   // 다른 탭에서 탁에 들어오면 탭이 바로 생김
-  window.addEventListener("storage", e => { if (e.key && !/:live$|^coc-live-tables/.test(e.key)) return; if (cur) paint(); else start(); });
+  window.addEventListener("storage", e => { if (e.key && !/:live$|^coc-live-tables/.test(e.key)) return; if (cur) { watchAll(); paint(); } else start(); });
   start();
 })();
 </script>

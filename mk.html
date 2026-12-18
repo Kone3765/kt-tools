@@ -187,7 +187,7 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
 //   x/<탁>          = true (키퍼가 탁을 잠금 → 플레이어는 더 못 올림, 키퍼는 마지막 상태를 계속 봄. 잠금 풀기 가능)
 //   g/<탁>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
 //   so/<탁>         = true (키퍼가 플레이어 보드를 켬)
-//   s/<탁>/<uid>/<캐릭터 id> = { d: {app, name, player, skills: [[기능, 수치]]} JSON, at } (찍은 기능만 추린 것 — so가 true일 때만 그 탁에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
+//   s/<탁>/<uid>/<캐릭터 id> = { d: JSON(shareClean 모양: 이름·능력치·상태·기능 포인트·무기·시나리오 제목 — 굴림 기록·소지품은 없음), at }. 배경·메모는 길어서 <캐릭터 id>~1, ~2 … 칸에 나눠 담음(한 칸 12,000자 한도) (so가 true일 때만 그 탁에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
 //   u/<uid>/<캐릭터 id> = { d, u, at, app }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
 //   ut/<uid>        = 키퍼 탁 목록 JSON (구글 로그인한 키퍼 — 다른 기기에서도 보드 탭이 생기게)
 // 로그인: 기본은 익명(브라우저마다 uid 하나). 「구글로 로그인」은 선택 — 익명 계정에 구글을 이어 붙여서 uid가 그대로 유지됨
@@ -269,6 +269,7 @@ window.CocLive = (() => {
     if (/popup-closed-by-user|cancelled-popup-request|user-cancelled/i.test(s)) return "로그인 창을 닫았어요";
     if (/popup-blocked/i.test(s)) return "브라우저가 로그인 창(팝업)을 막았어요 — 이 사이트 팝업을 허용해 주세요";
     if (/unauthorized-domain/i.test(s)) return "Firebase 「승인된 도메인」에 이 사이트 주소가 없어요";
+    if (/LOGGED_OUT/.test(s)) return "구글 로그인이 풀려 있어요. 다시 로그인한 뒤 지워 주세요";
     if (/NOT_READY/.test(s)) return "아직 준비 중이에요 — 잠시 뒤 다시 눌러 주세요";
     return "연결하지 못했어요 (" + s.slice(0, 80) + ")";
   };
@@ -338,7 +339,7 @@ window.CocLive = (() => {
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
     const { D, db } = await init();
-    try { await D.remove(D.ref(db, "s/" + t + "/" + uid + "/" + cid)); } catch (e) {}
+    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries(Object.keys(shareNodes(cid, {}, 0)).map(k => [k, null]))); } catch (e) {}
     await D.remove(D.ref(db, "c/" + t + "/" + uid + "/" + cid));
   }
   // 탁 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
@@ -373,7 +374,37 @@ window.CocLive = (() => {
     init().then(({ D, db }) => { if (!dead) off = D.onValue(D.ref(db, "so/" + t), s => cb(s.val() === true), () => cb(false)); }, () => cb(false));
     return () => { dead = true; if (off) off(); };
   }
-  // 찍은 기능만 추린 것 올리기. 꺼져 있어도 올려 둠(규칙이 막아서 못 읽음) → 키퍼가 켜면 시트를 닫은 사람 것도 바로 보임
+  // 남이 올린 값이라 글자·숫자만 정해진 길이로 추림. 옛 버전이 올린 것(기능만 있음)도 읽힘. shareClean(shareClean(x)) = shareClean(x)
+  function shareClean(o) {
+    const s = (v, n) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "").slice(0, n), num = v => (Number.isFinite(v) ? v : null);
+    const rows = (v, n, f) => (Array.isArray(v) ? v : []).filter(Array.isArray).slice(0, n).map(f);
+    return { app: s(o.app, 30), name: s(o.name, 60), player: s(o.player, 60), meta: s(o.meta, 160), quote: s(o.quote, 120),
+      ab: rows(o.ab, 12, x => [s(x[0], 20), num(x[1])]), info: rows(o.info, 8, x => [s(x[0], 20), s(x[1], 40)]),
+      st: rows(o.st, 6, x => [s(x[0], 10), num(x[1]), num(x[2])]), mad: s(o.mad, 40),
+      // [기능, 합계, 직업, 취미·관심, 성장, 성공 체크]
+      skills: rows(o.skills, 120, x => [s(x[0], 40), num(x[1]), num(x[2]) || 0, num(x[3]) || 0, num(x[4]) || 0, x[5] ? 1 : 0]),
+      wp: rows(o.wp, 20, x => [s(x[0], 60), s(x[1], 40)]), scen: (Array.isArray(o.scen) ? o.scen : []).slice(-40).map(x => s(x, 60)).filter(Boolean),
+      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]) };
+  }
+  // 배경·메모(bg)는 한 칸 한도를 넘을 수 있어 JSON을 잘라서 <id>~1 … ~SHARE_PARTS 에 담고, 한 번에(update) 같이 씀. 안 쓰는 칸은 지움
+  const SHARE_PARTS = 9, SHARE_LEN = 11000;
+  function shareNodes(cid, data, at) {
+    const o = shareClean(data), bg = o.bg, parts = [], out = {};
+    delete o.bg;
+    if (bg.length && cid.length <= 38) {
+      const text = JSON.stringify(bg);
+      for (let i = 0; i < text.length && parts.length < SHARE_PARTS;) {
+        let n = Math.min(SHARE_LEN, text.length - i);
+        if (/[\uD800-\uDBFF]/.test(text[i + n - 1])) n--; // 이모지 가운데를 자르지 않게
+        parts.push(text.slice(i, i + n));
+        i += n;
+      }
+    }
+    out[cid] = { d: JSON.stringify(Object.assign(o, parts.length ? { n: parts.length } : {})), at };
+    if (cid.length <= 38) for (let i = 0; i < SHARE_PARTS; i++) out[cid + "~" + (i + 1)] = parts[i] ? { d: parts[i], at } : null;
+    return out;
+  }
+  // 추린 것 올리기. 꺼져 있어도 올려 둠(규칙이 막아서 못 읽음) → 키퍼가 켜면 시트를 닫은 사람 것도 바로 보임
   const lastShare = new Map();
   async function pushShare(t, cid, data) {
     const d = JSON.stringify(data), key = t + "/" + cid;
@@ -381,16 +412,16 @@ window.CocLive = (() => {
     lastShare.set(key, d);
     try {
       const { D, db, uid } = await init();
-      await D.set(D.ref(db, "s/" + t + "/" + uid + "/" + cid), { d, at: D.serverTimestamp() });
+      await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
       return true;
     } catch (e) { lastShare.delete(key); throw e; }
   }
   // 키퍼가 대신 올림: 이 기능이 생기기 전에 들어왔거나 잠긴 탁의 시트도 보이게
   async function pushShareFor(t, uid, cid, data) {
     const { D, db } = await init();
-    await D.set(D.ref(db, "s/" + t + "/" + uid + "/" + cid), { d: JSON.stringify(data), at: D.serverTimestamp() });
+    await D.update(D.ref(db, "s/" + t + "/" + uid), shareNodes(cid, data, D.serverTimestamp()));
   }
-  // cb([{cid, at, app, name, player, skills: [[기능, 수치]]}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
+  // cb([{cid, at, ...shareClean}]) — 같은 캐릭터가 uid 둘에 있으면 최근 것만
   function watchShares(t, cb, onErr) {
     let off = null, dead = false;
     init().then(({ D, db }) => {
@@ -399,14 +430,15 @@ window.CocLive = (() => {
         const best = new Map();
         snap.forEach(u => {
           u.forEach(ch => {
+            if (ch.key.includes("~")) return; // 배경·메모 조각
             const v = ch.val() || {};
             let o = null;
             try { o = JSON.parse(v.d); } catch (e) {}
             if (!o || !Array.isArray(o.skills)) return;
             const at = Number(v.at) || 0, p = best.get(ch.key);
             if (p && p.at >= at) return;
-            best.set(ch.key, { cid: ch.key, at, app: String(o.app || ""), name: String(o.name || ""), player: String(o.player || ""),
-              skills: o.skills.filter(Array.isArray).map(x => [String(x[0] || ""), Number.isFinite(x[1]) ? x[1] : null]) });
+            if (o.n > 0 && o.n <= SHARE_PARTS) try { let x = ""; for (let i = 1; i <= o.n; i++) x += u.child(ch.key + "~" + i + "/d").val(); o.bg = JSON.parse(x); } catch (e) {}
+            best.set(ch.key, Object.assign(shareClean(o), { cid: ch.key, at }));
           });
         });
         cb([...best.values()]);
@@ -465,6 +497,9 @@ window.CocLive = (() => {
   // ---- 계정 백업(구글 로그인했을 때만) ----
   const bk = new Map();
   const googleUser = () => { const u = authNow && authNow.auth.currentUser; return u && !u.isAnonymous ? u : null; };
+  // 계정에서 지운 시트는 u/<uid>/<id> 자리에 지운 시각(x)만 남김: 그 캐릭터가 남아 있는 다른 기기·브라우저가 열자마자 다시 올려서
+  // 「지워도 되살아나던」 문제(2026-12-19 제보). 지운 뒤에 고친 시트만 다시 백업함
+  const bkDead = new Map();
   async function backupChar(app, c) {
     await loadAuth();
     const u = googleUser();
@@ -476,10 +511,13 @@ window.CocLive = (() => {
     bk.set(c.id, { d, img });
     try {
       const { D, db } = authNow;
+      if (!bkDead.has(c.id)) { const v = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/x"))).val()) || 0; if (!bkDead.has(c.id)) bkDead.set(c.id, v); }
+      if (bkDead.get(c.id) && bkDead.get(c.id) >= (Number(c.updatedAt) || 0)) return false;
       const upd = {};
       upd["u/" + u.uid + "/" + c.id] = { d, u: Number(c.updatedAt) || 0, at: D.serverTimestamp(), app };
       if (prev.img !== img) upd["ui/" + u.uid + "/" + c.id] = img || null;
       await D.update(D.ref(db), upd);
+      bkDead.set(c.id, 0);
       return true;
     } catch (e) { bk.delete(c.id); throw e; }
   }
@@ -506,14 +544,20 @@ window.CocLive = (() => {
     return String((await D.get(D.ref(db, "ui/" + u.uid + "/" + cid))).val() || "");
   }
   async function dropBackup(cid) {
+    await loadAuth();
     const u = googleUser();
-    if (!u) return;
-    const { D, db } = authNow;
-    const upd = {};
-    upd["u/" + u.uid + "/" + cid] = null;
-    upd["ui/" + u.uid + "/" + cid] = null;
-    await D.update(D.ref(db), upd);
-    bk.delete(cid);
+    if (!u) throw new Error("LOGGED_OUT");
+    const { D, db } = authNow, was = bkDead.get(cid);
+    bkDead.set(cid, Date.now()); // 이 페이지가 보내려던 백업부터 막음
+    try {
+      const last = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + cid + "/u"))).val()) || 0, x = Math.max(Date.now(), last);
+      bkDead.set(cid, x);
+      const upd = {};
+      upd["u/" + u.uid + "/" + cid] = { d: "{}", u: x, at: D.serverTimestamp(), x };
+      upd["ui/" + u.uid + "/" + cid] = null;
+      await D.update(D.ref(db), upd);
+      bk.delete(cid);
+    } catch (e) { if (was === undefined) bkDead.delete(cid); else bkDead.set(cid, was); throw e; }
   }
   // 키퍼 탁 목록: { list: [{t,k,title,at}], gone: [지운 탁 코드] }
   async function loadAcctTables() {
@@ -535,7 +579,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
+  return { createTable, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
 })();
 </script>
@@ -768,7 +812,15 @@ window.CocLive = (() => {
   $("edSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.ed = b.dataset.ed; save(); paint(); });
   $("modeSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.mode = b.dataset.mode; save(); paint(); });
   $("title").addEventListener("input", () => { st.title = $("title").value; save(); if (live() && checked) putTable(st.live); paintOut(); });
-  $("liveNew").addEventListener("click", newTable);
+  // 새 탁 = 새 코드. 이름이 그대로 남으면 같은 이름 탁이 둘이 돼서 플레이어가 갈라지므로(2026-12-19) 확인하고 이름도 비움
+  const freshTitle = () => { st.title = ""; $("title").value = ""; save(); };
+  $("liveNew").addEventListener("click", () => {
+    const lv = live();
+    if (making) return;
+    if (lv && !confirm("지금 탁 「" + (tableTitle() || "이름 없음") + "」과 별개인 새 탁을 만들까요?\n\n이미 링크를 보냈다면 그 사람들은 지금 탁에 남고, 새 탁에는 안 보여요. 같은 탁에 사람을 더 부르는 거면 「취소」를 누르고 지금 링크를 그대로 보내세요.")) return;
+    if (lv) freshTitle();
+    newTable();
+  });
   $("liveCopy").addEventListener("click", () => { if (live()) copyText(boardLink(), "키퍼 보드 링크를 복사했어요. 키퍼만 쓰세요 — 플레이어에겐 위의 메시지를 보내면 돼요."); });
   $("liveOpen").addEventListener("click", e => { if (!live()) e.preventDefault(); else putTable(st.live); });
   $("memo").addEventListener("input", () => { st.memo = $("memo").value; save(); paintOut(); });
@@ -787,9 +839,10 @@ window.CocLive = (() => {
       LIVE.isClosed(st.live.t).then(closed => {
         checked = true;
         if (!closed) { putTable(st.live); return; }
+        const was = tableTitle();
         st.live = null;
-        save();
-        newTable().then(() => { if (live()) setStatus("지난 탁은 잠겨 있어서 새 탁을 만들었어요. 링크가 바뀌었으니 새 링크를 보내 주세요."); });
+        freshTitle();
+        newTable().then(() => { if (live()) setStatus("지난 탁" + (was ? " 「" + was + "」" : "") + "은 잠겼거나 지워져서 새 탁을 만들었어요. 새 탁 이름을 적고 새 링크를 보내 주세요 — 지난 링크로 들어온 사람은 새 탁에 안 보여요."); });
       }, () => { checked = true; putTable(st.live); });
     }
   }
