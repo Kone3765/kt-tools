@@ -266,7 +266,7 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 .sk td.in { width: 1%; text-align: center; }
 .sk td.tot { width: 1%; text-align: right; white-space: nowrap; font-family: var(--font-num); font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
 .sk td.tot .g { display: inline-block; margin-right: 5px; font-size: 11px; font-weight: 700; color: var(--grow); background: var(--grow-soft); border-radius: 4px; padding: 0 4px; vertical-align: 1px; }
-.sk tr.grown td.nm { color: var(--grow); }
+.sk tr.grown td.nm { color: var(--accent); } /* 성장한 기능 이름 = 시트 색(초록 시트 진초록·보라 시트 진보라), 2026-12-21 */
 .sk tr.grown td.tot { color: var(--grow); }
 .sk tr.over td.tot { color: var(--neg); }
 .sk td.ok { width: 1%; text-align: center; }
@@ -276,14 +276,14 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 /* 줄 색: 찍은 기능 = 시트 색(초록/보라) 진하게, 성장 체크 = 형광 노랑 */
 /* 2026-12-21 사용자 요청: 찍은 기능 = 예전 성장 체크의 진한 색, 성장 체크 = 형광 노랑(초록·보라 시트 공통) */
 :root { --succ-ink: #5E4600; --inv-bg: #BFDAD0; --succ-bg: #FFE066; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --succ-ink: #FFD84D; --inv-bg: #24473F; --succ-bg: #5E4A00; } }
-:root[data-theme="dark"] { --succ-ink: #FFD84D; --inv-bg: #24473F; --succ-bg: #5E4A00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --succ-ink: #FFD84D; --inv-bg: #24473F; --succ-bg: #4D3D00; } }
+:root[data-theme="dark"] { --succ-ink: #FFD84D; --inv-bg: #24473F; --succ-bg: #4D3D00; }
 :root[data-mode="all"] { --inv-bg: #D6C8F0; }
 @media (prefers-color-scheme: dark) { :root[data-mode="all"]:not([data-theme="light"]) { --inv-bg: #3C2E5A; } }
 :root[data-mode="all"][data-theme="dark"] { --inv-bg: #3C2E5A; }
 .sk tr.inv > td { background: var(--inv-bg); }
 .sk tr.succ > td { background: var(--succ-bg); }
-.sk tr.succ td.nm { color: var(--succ-ink); font-weight: 700; }
+.sk tr.succ td.nm { color: var(--accent); font-weight: 700; }
 .sk tr.jump > td { animation: jump 1400ms ease-out; }
 @keyframes jump { 0%, 55% { box-shadow: inset 0 2px 0 var(--succ-ink), inset 0 -2px 0 var(--succ-ink); } 100% { box-shadow: none; } }
 /* 성장할 기능 목록 */
