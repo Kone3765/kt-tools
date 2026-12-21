@@ -489,7 +489,17 @@ window.CocLive = (() => {
   // 키퍼 → 플레이어: 세션 로그에서 성공한 기능(성장 체크)
   async function sendGrow(t, cid, title, skills) {
     const { D, db } = await init();
-    await D.set(D.ref(db, "g/" + t + "/" + cid), { id: rid(10), at: D.serverTimestamp(), title: String(title || "").slice(0, 80), s: JSON.stringify(skills) });
+    // update: 같은 자리에 둔 「탁 전체 확정」 요청(lk)은 남김
+    await D.update(D.ref(db, "g/" + t + "/" + cid), { id: rid(10), at: D.serverTimestamp(), title: String(title || "").slice(0, 80), s: JSON.stringify(skills) });
+  }
+  // 키퍼: 「탁 전체 확정」(2026-12-21 사용자 요청) — 성장 체크와 같은 자리(g/<탁>/<캐릭터>)에 lk만 더함(서버 규칙을 새로 안 올려도 됨).
+  // 자리가 비어 있으면 빈 성장 체크(s "[]" — 플레이어 시트는 무시)와 같이 만듦
+  async function sendLock(t, cid) {
+    const { D, db } = await init();
+    const r = D.ref(db, "g/" + t + "/" + cid), lk = { id: rid(10), at: D.serverTimestamp() };
+    const cur = (await D.get(r)).val();
+    if (cur && cur.id && typeof cur.s === "string") await D.update(r, { lk });
+    else await D.set(r, { id: rid(10), at: D.serverTimestamp(), title: "", s: "[]", lk });
   }
   // 플레이어: 내 시트에 온 성장 체크 지켜보기. cb({id, at, title, skills} | null)
   function watchGrow(t, cid, cb, onErr) {
@@ -500,7 +510,7 @@ window.CocLive = (() => {
         const v = snap.val();
         let s = null;
         try { s = v && JSON.parse(v.s); } catch (e) {}
-        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String) } : null);
+        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String), lk: v.lk && v.lk.id ? { id: String(v.lk.id), at: Number(v.lk.at) || 0 } : null } : null);
       }, e => onErr && onErr(why(e)));
     }, e => onErr && onErr(why(e)));
     return () => { dead = true; if (off) off(); };
@@ -652,7 +662,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, watchBackup };
 })();
 </script>
@@ -775,9 +785,9 @@ window.CocLive = (() => {
   function swapHint() {
     const six = st.ed === "6";
     if (st.swapK === "1") return six ? "근력·건강·정신·민첩·외모(3D6)끼리, 크기·지능(2D6+6)끼리 바꿀 수 있어요. 교육(3D6+3)은 같은 다이스가 없어서 못 바꿔요. 연수입은 빼요."
-      : "근력·건강·민첩·외모·정신(3D6×5)끼리, 크기·지능·교육((2D6+6)×5)끼리 바꿀 수 있어요. 행운은 빼요.";
-    if (st.swapK === "2") return "아무 특성치끼리나 바꿀 수 있어요. " + (six ? "연수입은 빼요." : "행운은 빼요.");
-    if (st.swapK === "3") return "아무 특성치끼리나 바꿀 수 있지만, 받는 칸의 다이스 최소치보다 낮은 값은 못 옮겨요(" + (six ? "크기·지능 8, 교육 6, 나머지 3" : "크기·지능·교육 40, 나머지 15") + "). " + (six ? "연수입은 빼요." : "행운은 빼요.");
+      : "근력·건강·민첩·외모·정신·행운(3D6×5)끼리, 크기·지능·교육((2D6+6)×5)끼리 바꿀 수 있어요.";
+    if (st.swapK === "2") return "아무 특성치끼리나 바꿀 수 있어요" + (six ? ". 연수입은 빼요." : "(행운 포함).");
+    if (st.swapK === "3") return "아무 특성치끼리나 바꿀 수 있지만, 받는 칸의 다이스 최소치보다 낮은 값은 못 옮겨요(" + (six ? "크기·지능 8, 교육 6, 나머지 3" : "크기·지능·교육 40, 행운 포함 나머지 15") + ")." + (six ? " 연수입은 빼요." : "");
     return "";
   }
   function houseItems() {
