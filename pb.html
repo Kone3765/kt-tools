@@ -882,7 +882,7 @@ window.CocLive = (() => {
     hr.append(el("th", "", "기능"), ...who.map(x => { const th = el("th", "", x.name || "이름 없음"); th.scope = "col"; th.append(el("small", "", mine.has(x.cid) ? "나" : x.player || " ")); return th; }));
     head.append(hr);
     [...rows].sort((a, b) => a[0].localeCompare(b[0], "ko")).forEach(([s, ns]) => {
-      const tr = el("tr"), th = el("th", rec.has(skKey(s)) ? "rec" : "", s), nums = who.map((_, i) => ns[i]).filter(n => typeof n === "number"), top = nums.length > 1 ? Math.max(...nums) : null;
+      const tr = el("tr"), th = el("th", rec.has(skKey(s)) ? "rec" : "", s), nums = who.map((_, i) => ns[i]).filter(n => typeof n === "number"), top = nums.length ? Math.max(...nums) : null; // 혼자만 찍은 기능도 강조(2026-12-21 사용자 요청)
       th.scope = "row";
       if (rec.has(skKey(s))) { const star = el("span", "rstar", "★"); star.title = "키퍼 추천 기능"; th.prepend(star); }
       tr.append(th, ...who.map((_, i) => (i in ns ? el("td", ns[i] != null && ns[i] === top ? "best" : "", ns[i] == null ? "–" : ns[i]) : el("td", "no", "·"))));
