@@ -738,12 +738,20 @@ window.CocLive = (() => {
     paintTables();
   }
 
-  // ---- 지금 탁: 참가 중인 탁(플레이어 보드) + 내가 키퍼인 탁(키퍼 보드) — 2026-12-21 사용자 요청 ----
+  // ---- 진행중인 세션: 참가 중인 탁(플레이어 보드) + 내가 키퍼인 탁(키퍼 보드) — 2026-12-21 사용자 요청 ----
   const T_OK = t => /^[A-Za-z0-9_-]{8,24}$/.test(String(t || "")), K_OK = k => /^[A-Za-z0-9_-]{16,40}$/.test(String(k || ""));
   const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const titleSeg = title => (title ? "." + b64u(new TextEncoder().encode(title)) : "");
   const pbLink = (t, title) => "pb.html#t." + t + titleSeg(title);
   const kbLink = (ed, t, k, title) => "s" + ed + ".html#board." + t + "." + k + titleSeg(title);
+  // 끝난 세션(키퍼가 탁을 잠갔거나 서버에서 지움 = x/<탁>)은 빼고 진행중인 것만(2026-12-21 사용자 요청 「옛 탁은 넣지 마」)
+  const closed = new Map(); // 탁 → true(끝남) / false(진행 중) / "?"(확인 중)
+  function checkClosed(t) {
+    if (closed.has(t)) return;
+    if (!LIVE || !LIVE.isClosed) { closed.set(t, false); return; }
+    closed.set(t, "?");
+    LIVE.isClosed(t).then(v => { closed.set(t, !!v); paintTables(); }, () => { closed.set(t, false); paintTables(); });
+  }
   function paintTables() {
     const box = $("tables"), by = new Map();
     const get = (t, title) => { if (!by.has(t)) by.set(t, { t, title: "", chars: [], k: "", ed: "", at: 0 }); const x = by.get(t); if (title && !x.title) x.title = str(title).slice(0, 40); return x; };
@@ -769,14 +777,15 @@ window.CocLive = (() => {
       x.ed = o.ed === "6" || o.ed === "7" ? o.ed : "";
       x.at = Math.max(x.at, Number(o.at) || 0);
     });
-    const list = [...by.values()].sort((a, b) => b.at - a.at);
+    by.forEach((x, t) => checkClosed(t));
+    const list = [...by.values()].filter(x => closed.get(x.t) === false).sort((a, b) => b.at - a.at);
     box.hidden = !list.length;
     if (!list.length) { box.replaceChildren(); return; }
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const link = (href, text, cls) => { const a = el("a", "btn" + (cls ? " " + cls : ""), text); a.href = href; return a; };
     const row = x => {
       const r = el("div", "tb"), tn = el("div", "tn"), ta = el("div", "ta");
-      tn.append(el("b", "", x.title || "이름 없는 탁"));
+      tn.append(el("b", "", x.title || "이름 없는 세션"));
       if (x.k) tn.append(el("span", "role", "키퍼"));
       if (x.chars.length) tn.append(el("span", "role", "참가 중"));
       if (x.chars.length) tn.append(el("span", "who", x.chars.map(c => c.name + " (" + c.ed + "판)").join(", ")));
@@ -785,16 +794,10 @@ window.CocLive = (() => {
       r.append(tn, ta);
       return r;
     };
-    const head = el("h2", "", "지금 탁");
+    const head = el("h2", "", "진행중인 세션");
     head.id = "tblTitle";
-    head.append(el("small", "", "참가 중인 탁의 플레이어 보드 · 내가 만든 탁의 키퍼 보드"));
-    const parts = [head, ...list.slice(0, 4).map(row)];
-    if (list.length > 4) {
-      const d = el("details");
-      d.append(el("summary", "", "지난 탁 " + (list.length - 4) + "개 더 보기"), ...list.slice(4).map(row));
-      parts.push(d);
-    }
-    box.replaceChildren(...parts);
+    head.append(el("small", "", "참가 중인 세션의 플레이어 보드 · 내가 만든 세션의 키퍼 보드"));
+    box.replaceChildren(head, ...list.map(row));
   }
 
   // ---- 계정(선택 구글 로그인) ----
