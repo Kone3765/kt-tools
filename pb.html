@@ -878,6 +878,9 @@ window.CocLive = (() => {
     const rec = new Set(who.flatMap(x => x.rec || []).map(skKey));
     const rows = new Map();
     who.forEach((x, i) => x.skills.forEach(([s, n]) => { if (!rows.has(s)) rows.set(s, []); rows.get(s)[i] = n; }));
+    // 아무도 안 찍은 ★추천 기능도 줄로(칸은 「·」) — 2026-12-21 사용자 요청
+    const have = new Set([...rows.keys()].map(skKey));
+    who.forEach(x => (x.rec || []).forEach(l => { const k = skKey(l); if (!have.has(k)) { have.add(k); rows.set(l, []); } }));
     if (!rows.size) return el("p", "empty", "아직 아무도 기능을 안 찍었어요.");
     const table = el("table"), hr = el("tr"), head = el("thead"), body = el("tbody");
     hr.append(el("th", "", "기능"), ...who.map(x => { const th = el("th", "", x.name || "이름 없음"); th.scope = "col"; th.append(el("small", "", mine.has(x.cid) ? "나" : x.player || " ")); return th; }));
