@@ -163,6 +163,9 @@ h2 .sub { font-family: var(--font-body); font-size: 12.5px; font-weight: 500; co
 .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; align-content: start; }
 .field { display: grid; gap: 3px; min-width: 0; }
 .field:has(> textarea.fi) { grid-template-rows: auto 1fr; } /* 글 칸은 같은 줄 옆 칸이 길어지면 같이 늘어남(이름표는 그대로) */
+.ta-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.ta-links[hidden] { display: none; }
+.ta-link, .ta-print a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .field label { font-size: 12px; color: var(--muted); }
 .field.wide { grid-column: 1 / -1; }
 .field .fi.name { font-family: var(--font-display); font-weight: 700; font-size: 17px; }
@@ -2814,6 +2817,62 @@ window.CocLive = (() => {
     openChar(c.id);
   }
 
+  // ===== 글 칸의 링크 =====
+  // 글 칸(textarea) 안엔 링크를 걸 수 없어서, 쓴 http(s) 주소를 칸 바로 아래에 눌러서 여는 링크로 보여 줌(2026-12-21 사용자 요청: 백스토리에 구글 문서 링크).
+  // 보기 전용 시트(얼린 글 칸)에선 글 안의 주소가 그대로 링크가 됨. http·https만, 새 탭으로
+  const URL_RE = /https?:\/\/[^\s<>"'「」『』（）]+/g;
+  const urlTrim = u => u.replace(/[.,;:!?。、)\]]+$/, "");
+  function urlsIn(text) {
+    const out = [];
+    (String(text || "").match(URL_RE) || []).forEach(u => {
+      try { const x = new URL(urlTrim(u)); if (/^https?:$/.test(x.protocol) && !out.some(y => y.href === x.href)) out.push(x); } catch (e) {}
+    });
+    return out.slice(0, 8);
+  }
+  function urlLabel(x) {
+    const h = x.hostname.replace(/^www\./, ""), p = x.pathname;
+    if (h === "docs.google.com") return /^\/spreadsheets\//.test(p) ? "구글 시트" : /^\/presentation\//.test(p) ? "구글 슬라이드" : /^\/forms\//.test(p) ? "구글 설문" : "구글 문서";
+    if (h === "drive.google.com") return "구글 드라이브";
+    return h;
+  }
+  function taLinks(t) {
+    if (!t || t.tagName !== "TEXTAREA" || !t.classList.contains("fi") || t.id === "fallback") return;
+    let box = t.nextElementSibling;
+    const urls = urlsIn(t.value);
+    if (!urls.length && !(box && box.classList.contains("ta-links"))) return;
+    if (!box || !box.classList.contains("ta-links")) {
+      box = document.createElement("div");
+      box.className = "ta-links";
+      box.setAttribute("data-html2canvas-ignore", "");
+      t.after(box);
+    }
+    box.replaceChildren(...urls.map(x => {
+      const a = document.createElement("a");
+      a.href = x.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.className = "ta-link";
+      a.textContent = "↗ " + urlLabel(x) + " 열기";
+      a.title = x.href;
+      return a;
+    }));
+    box.hidden = !urls.length;
+  }
+  // 글자를 넣되 안의 주소는 링크로(보기 전용 시트)
+  function linkText(el, text) {
+    const s = String(text || "");
+    let at = 0;
+    for (const m of s.matchAll(URL_RE)) {
+      const u = urlTrim(m[0]);
+      let x = null;
+      try { x = new URL(u); } catch (e) {}
+      if (!x || !/^https?:$/.test(x.protocol)) continue;
+      el.append(s.slice(at, m.index));
+      const a = document.createElement("a");
+      a.href = x.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = u;
+      el.append(a);
+      at = m.index + u.length;
+    }
+    el.append(s.slice(at));
+  }
+
   // ===== 글 칸 높이 맞춤 =====
   // 글 칸(textarea)은 내용만큼 세로로 늘어나고, 지우면 다시 줄어듦(2026-12-21 사용자 요청). 가장 작은 높이는 CSS min-height 그대로
   function fitTa(t) {
@@ -2827,8 +2886,8 @@ window.CocLive = (() => {
     t.style.minHeight = need + "px";
     if (window.scrollY !== y) window.scrollTo(0, y); // 줄였다 늘리는 사이 화면이 튀지 않게
   }
-  function fitAllTa() { document.querySelectorAll("textarea.fi").forEach(fitTa); }
-  document.addEventListener("input", e => fitTa(e.target), true);
+  function fitAllTa() { document.querySelectorAll("textarea.fi").forEach(t => { fitTa(t); taLinks(t); }); }
+  document.addEventListener("input", e => { fitTa(e.target); taLinks(e.target); }, true);
   document.addEventListener("focusin", e => fitTa(e.target), true);
   let fitTaW = window.innerWidth;
   window.addEventListener("resize", () => { if (window.innerWidth !== fitTaW) { fitTaW = window.innerWidth; fitAllTa(); } });
@@ -4019,7 +4078,7 @@ window.CocLive = (() => {
       if (o.type === "checkbox") { rep = document.createElement("span"); rep.className = "cb-print" + (o.checked ? " on" : "") + (o.classList.contains("okbox") ? " ok" : ""); rep.textContent = o.checked ? (o.classList.contains("okbox") ? "✔" : "☑") : "☐"; }
       else if (o.type === "file") { o.remove(); return; }
       else if (o.tagName === "SELECT") { rep = document.createElement("span"); rep.className = "in-print"; rep.textContent = o.selectedIndex >= 0 ? o.options[o.selectedIndex].text : ""; }
-      else if (o.tagName === "TEXTAREA") { rep = document.createElement("div"); rep.className = "ta-print"; rep.textContent = o.value; }
+      else if (o.tagName === "TEXTAREA") { rep = document.createElement("div"); rep.className = "ta-print"; linkText(rep, o.value); }
       else { rep = document.createElement("span"); rep.className = "in-print " + o.className; rep.textContent = o.value || (o.classList.contains("cur") ? o.placeholder : ""); }
       o.replaceWith(rep);
     });

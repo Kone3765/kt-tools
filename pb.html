@@ -83,6 +83,7 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
 .bg { display: grid; gap: 8px; }
 .bg h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 .bg p { margin: 0; font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bg p a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .bg summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); border-radius: 4px; }
 .bg summary:hover { color: var(--accent); }
 .bg summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -569,6 +570,25 @@ window.CocLive = (() => {
   const T_RE = /^[A-Za-z0-9_-]{8,24}$/;
   const readJson = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  // 글 안의 http(s) 주소는 새 탭으로 여는 링크로(남이 쓴 글이라 http·https만)
+  const URL_RE = /https?:\/\/[^\s<>"'「」『』（）]+/g;
+  function linked(tag, cls, text) {
+    const e = el(tag, cls), s = String(text || "");
+    let at = 0;
+    for (const m of s.matchAll(URL_RE)) {
+      const u = m[0].replace(/[.,;:!?。、)\]]+$/, "");
+      let x = null;
+      try { x = new URL(u); } catch (err) {}
+      if (!x || !/^https?:$/.test(x.protocol)) continue;
+      e.append(s.slice(at, m.index));
+      const a = document.createElement("a");
+      a.href = x.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = u;
+      e.append(a);
+      at = m.index + u.length;
+    }
+    e.append(s.slice(at));
+    return e;
+  }
   let view = "who", cur = "", on = null, list = null, err = "", offList = null, picked = false;
   const states = new Map(), watching = new Map(); // 탁 → 켜짐(true/false, 아직 모르면 없음)
   let roster = null, offRoster = null, syncAt = 0; // 키퍼일 때: 이 탁에 들어온 시트 전부
@@ -722,14 +742,14 @@ window.CocLive = (() => {
         // 긴 글은 두 줄만 보이고 누르면 펼쳐짐. 누가 시트를 고쳐 다시 그려도 펼친 건 그대로(opened)
         const l = el("div", "bg");
         l.append(...x.bg.map(([label, text]) => {
-          if (text.length <= 120 && text.split("\n").length <= 4) { const d = el("div"); d.append(el("h4", "", label), el("p", "", text)); return d; }
+          if (text.length <= 120 && text.split("\n").length <= 4) { const d = el("div"); d.append(el("h4", "", label), linked("p", "", text)); return d; }
           const d = el("details"), s = el("summary", "", label + " · " + text.length.toLocaleString() + "자 — 눌러서 펼치기"), key = x.cid + "/" + label;
           const name = on => { s.firstChild.textContent = label + (on ? " — 접기" : " · " + text.length.toLocaleString() + "자 — 눌러서 펼치기"); };
           s.append(el("em", "", text.slice(0, 200)));
           d.open = opened.has(key);
           name(d.open);
           d.addEventListener("toggle", () => { if (d.open) opened.add(key); else opened.delete(key); name(d.open); });
-          d.append(s, el("p", "", text));
+          d.append(s, linked("p", "", text));
           return d;
         }));
         part("배경 · 메모", l);
