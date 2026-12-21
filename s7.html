@@ -2804,14 +2804,39 @@ window.CocLive = (() => {
   }
 
   // ===== 직업 고르기·직업 정보 =====
-  // 직업 검색: 이름·묶음·태그([과거]·[현대]) 글자가 들어간 직업만 목록에 (지금 고른 직업은 늘 남김)
+  // 직업 검색: 이름·묶음·태그([과거]·[현대]) 글자가 들어간 직업만 목록에 (지금 고른 직업은 늘 남김).
+  // 그런 직업이 없으면(「정신과 의사 겸 의사」처럼 직접 쓴 직업 이름) 낱말·두 글자가 겹치는 비슷한 직업을 많이 겹치는 순으로
   const occText = o => o.key + (occTags(o) ? " " + occTags(o) : "");
+  const OCC_NEAR_MAX = 15;
+  function occFilter(raw) {
+    const qy = norm(raw).toLowerCase();
+    if (!qy) return { list: D7.occupations, near: false };
+    const exact = D7.occupations.filter(o => norm(occText(o)).toLowerCase().includes(qy));
+    if (exact.length) return { list: exact, near: false };
+    const words = String(raw).toLowerCase().split(/[\s·\/,.()[\]「」『』~-]+/).filter(w => w.length >= 2);
+    const grams = new Set();
+    words.forEach(w => { for (let i = 0; i + 2 <= w.length; i++) grams.add(w.slice(i, i + 2)); });
+    const list = D7.occupations.map((o, i) => {
+      const nm = (o.key + " " + (o.name || "")).toLowerCase(), t = norm(nm); // 태그([현대] 등)는 빼고 비교
+      let sc = 0;
+      new Set(nm.split(/[\s·\/]+/).filter(x => x.length >= 2)).forEach(x => { if (qy.includes(x)) sc += 100; }); // 쓴 이름 안에 직업 이름이 있음(「…의사…」 → 의사)
+      words.forEach(w => { if (t.includes(w)) sc += 30; });
+      grams.forEach(g => { if (t.includes(g)) sc += 5; });
+      return { o, sc, i };
+    }).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc || a.i - b.i).map(x => x.o);
+    return { list, near: true };
+  }
   function fillOccSelect() {
-    const sel = $("f-occ"), qy = norm($("occSearch").value).toLowerCase();
-    const list = D7.occupations.filter(o => !qy || norm(occText(o)).toLowerCase().includes(qy) || o.key === C.occ);
-    sel.replaceChildren(Object.assign(document.createElement("option"), { value: "", textContent: qy ? "직접 입력 · 검색 결과 " + list.filter(o => o.key !== C.occ || norm(occText(o)).toLowerCase().includes(qy)).length + "개" : "직접 입력 (목록에 없는 직업)" }));
+    const sel = $("f-occ"), f = occFilter($("occSearch").value), cur = OCC_BY_KEY[C.occ] || null;
+    const hits = f.list.length;
+    let list;
+    if (f.list === D7.occupations) list = f.list;
+    else if (!f.near) list = D7.occupations.filter(o => f.list.includes(o) || o === cur); // 원래 순서 유지
+    else { list = f.list.slice(0, OCC_NEAR_MAX); if (cur && !list.includes(cur)) list.push(cur); }
+    const head = f.list === D7.occupations ? "직접 입력 (목록에 없는 직업)" : f.near ? (hits ? "직접 입력 · 비슷한 직업 " + Math.min(hits, OCC_NEAR_MAX) + "개" : "직접 입력 · 비슷한 직업 없음") : "직접 입력 · 검색 결과 " + hits + "개";
+    sel.replaceChildren(Object.assign(document.createElement("option"), { value: "", textContent: head }));
     list.forEach(o => sel.appendChild(Object.assign(document.createElement("option"), { value: o.key, textContent: occText(o) })));
-    sel.value = OCC_BY_KEY[C.occ] ? C.occ : "";
+    sel.value = cur ? C.occ : "";
   }
   function paintFormulaSelect() {
     const jf = $("f-jobf"), cur = currentFormula();
@@ -3267,6 +3292,8 @@ window.CocLive = (() => {
       const [a, b] = el.dataset.bind.split(".");
       el.value = (C[a] && C[a][b]) || "";
     });
+    // 직접 입력 직업이면 검색 칸에 직업 이름을 넣어 비슷한 직업이 보이게, 목록에서 고른 직업이면 비움
+    $("occSearch").value = OCC_BY_KEY[C.occ] ? "" : C.prof.job || "";
     fillOccSelect();
     paintImage();
     $("ccObs").checked = !!C.ccObs;
@@ -3312,11 +3339,22 @@ window.CocLive = (() => {
     applyOccFixed();
     dropJobPoints();
     buildExtra();
-    if (next && (!C.prof.job || (prev && C.prof.job === prev.name))) { C.prof.job = next.name; $("f-job").value = next.name; }
+    // 검색 칸에 친 글자(「기」·「[현대]」)가 그대로 직업 이름이 돼 있고 고른 직업에 그 글자가 들어 있으면 직업 이름으로 바꿈.
+    // 「정신과 의사 겸 의사」처럼 따로 쓴 이름은 비슷한 직업을 골라도 그대로 둠
+    const typed = norm($("occSearch").value).toLowerCase();
+    const fromSearch = !!(next && typed && norm(C.prof.job).toLowerCase() === typed && norm(occText(next)).toLowerCase().includes(typed));
+    if (next && (!C.prof.job || (prev && C.prof.job === prev.name) || fromSearch)) { C.prof.job = next.name; $("f-job").value = next.name; }
     saveSoon();
     refresh();
   });
-  $("occSearch").addEventListener("input", () => { if (C) fillOccSelect(); });
+  // 직업 검색 칸 ⇄ 직업 이름 칸(사용자 요청 2026-12-21): 목록에서 안 고른(직접 입력) 동안엔 검색 칸에 쓴 글자가 직업 이름이 되고,
+  // 직업 이름 칸에 쓰면 검색 칸에도 들어가서 목록이 비슷한 직업으로 좁혀짐
+  $("occSearch").addEventListener("input", () => {
+    if (!C) return;
+    if (!OCC_BY_KEY[C.occ]) { $("f-job").value = $("occSearch").value; C.prof.job = $("f-job").value; saveSoon(); }
+    fillOccSelect();
+  });
+  $("f-job").addEventListener("input", () => { if (!C) return; $("occSearch").value = $("f-job").value; fillOccSelect(); });
   $("moneyEra").addEventListener("change", () => { C.moneyEra = $("moneyEra").value; saveSoon(); refresh(); });
   $("ageLabel").replaceChildren(noteLabel("나이", "age"));
   ["serious", "dying", "uncon"].forEach(k => $("mad-" + k).addEventListener("change", () => { C.mad[k] = $("mad-" + k).checked; saveSoon(); }));
@@ -4542,6 +4580,7 @@ window.CocLive = (() => {
     $("shotFigure").hidden = true;
     document.querySelectorAll("[data-bind]").forEach(el => { const [a, b] = el.dataset.bind.split("."); el.value = (C[a] && C[a][b]) || ""; });
     if (typeof JOB_FORMULAS !== "undefined") { const jf = $("f-jobf"); jf.innerHTML = JOB_FORMULAS.map(f => '<option value="' + f.id + '">' + f.label + "</option>").join(""); jf.value = C.jobFormula; }
+    $("occSearch").value = "";
     if (typeof fillOccSelect === "function") fillOccSelect();
     if (typeof paintImage === "function") paintImage();
     animateOk = false;
