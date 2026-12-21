@@ -888,6 +888,9 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
 //   s/<탁>/<uid>/<캐릭터 id> = { d: JSON(shareClean 모양: 이름·능력치·상태·기능 포인트·무기·시나리오 제목 — 굴림 기록·소지품은 없음), at }. 배경·메모는 길어서 <캐릭터 id>~1, ~2 … 칸에 나눠 담음(한 칸 12,000자 한도) (so가 true일 때만 그 탁에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
 //   u/<uid>/<캐릭터 id> = { d, u, at, app }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
 //   ut/<uid>        = 키퍼 탁 목록 JSON (구글 로그인한 키퍼 — 다른 기기에서도 보드 탭이 생기게)
+//   lg/<탁>/<로그 id> = { by: 올린 uid, nm: 올린 사람, at, name: 로그 이름, h: 로그 HTML 해시, n: 판정 수, tb: 고른 탭, r: JSON [[말한 사람, 판정, 성공 1/0, 은닉 1/0], …] }
+//                    (세션 로그 공유 — 코코포리아 로그 출력은 구독자만 돼서 한 사람이 올리면 그 탁 모두가 성장 체크에 씀. 판정 줄만, 채팅 글은 없음.
+//                     그 탁 키퍼 + 그 탁에 시트를 올린 사람이 읽고 씀. 플레이어는 자기가 올린 것만 지움)
 // 로그인: 기본은 익명(브라우저마다 uid 하나). 「구글로 로그인」은 선택 — 익명 계정에 구글을 이어 붙여서 uid가 그대로 유지됨
 // (그 구글 계정이 다른 기기에서 이미 쓰였으면 그 계정으로 바뀜 → 페이지를 새로 엶)
 window.CocLive = (() => {
@@ -1086,6 +1089,7 @@ window.CocLive = (() => {
     await wipe("c");
     await wipe("g");
     await wipe("s");
+    await wipe("lg");
     await D.remove(D.ref(db, "so/" + t));
   }
   // ---- 플레이어 보드 (키퍼가 탁마다 켜고 끔, pb.html) ----
@@ -1228,6 +1232,45 @@ window.CocLive = (() => {
         let s = null;
         try { s = v && JSON.parse(v.s); } catch (e) {}
         cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String), lk: v.lk && v.lk.id ? { id: String(v.lk.id), at: Number(v.lk.at) || 0 } : null, rc: liveRc(v.rc) } : null);
+      }, e => onErr && onErr(why(e)));
+    }, e => onErr && onErr(why(e)));
+    return () => { dead = true; if (off) off(); };
+  }
+  // ---- 세션 로그 공유(2026-12-22 사용자 요청) ----
+  const LOG_MAX = 90000;
+  const logRow = x => [String(x[0] || "").slice(0, 60), String(x[1] || "").slice(0, 60), x[2] ? 1 : 0, x[3] ? 1 : 0];
+  const logRows = v => { let a = null; try { a = JSON.parse(v); } catch (e) {} return (Array.isArray(a) ? a : []).filter(Array.isArray).slice(0, 4000).map(logRow).filter(x => x[0] && x[1]); };
+  // o = { name, h, nm, tb, rows: [[말한 사람, 판정, 성공, 은닉], …] } → { id } | { dup: 이미 올라온 로그 이름 }
+  async function putLog(t, o) {
+    if (!T_RE.test(t)) throw new Error("bad table");
+    const { D, db, uid } = await init();
+    const have = (await D.get(D.ref(db, "lg/" + t))).val() || {};
+    const dup = Object.values(have).find(x => x && x.h === o.h);
+    if (dup) return { dup: String(dup.name || "이름 없는 로그") };
+    let rows = o.rows.map(logRow), r = JSON.stringify(rows);
+    if (r.length > LOG_MAX) { rows = rows.filter(x => x[2]); r = JSON.stringify(rows); } // 아주 긴 로그: 성공한 판정만(성장엔 그것만 씀)
+    while (r.length > LOG_MAX && rows.length) { rows = rows.slice(0, Math.floor(rows.length * 0.9)); r = JSON.stringify(rows); }
+    const id = rid(12);
+    await D.set(D.ref(db, "lg/" + t + "/" + id), { by: uid, nm: String(o.nm || "").slice(0, 60), at: D.serverTimestamp(), name: String(o.name || "").slice(0, 80), h: String(o.h).slice(0, 40), n: rows.length, tb: String(o.tb || "").slice(0, 120), r });
+    return { id };
+  }
+  async function dropLog(t, id) {
+    const { D, db } = await init();
+    await D.remove(D.ref(db, "lg/" + t + "/" + id));
+  }
+  // cb([{ id, mine, nm, at, name, h, tb, rows }]) 오래된 것부터
+  function watchLogs(t, cb, onErr) {
+    let off = null, dead = false;
+    init().then(({ D, db, uid }) => {
+      if (dead) return;
+      off = D.onValue(D.ref(db, "lg/" + t), snap => {
+        const out = [];
+        snap.forEach(ch => {
+          const v = ch.val() || {};
+          if (typeof v.h !== "string" || typeof v.r !== "string") return;
+          out.push({ id: ch.key, mine: v.by === uid, nm: String(v.nm || "").slice(0, 60), at: Number(v.at) || 0, name: String(v.name || "").slice(0, 80), h: v.h.slice(0, 40), tb: String(v.tb || "").slice(0, 120), rows: logRows(v.r) });
+        });
+        cb(out.sort((a, b) => a.at - b.at));
       }, e => onErr && onErr(why(e)));
     }, e => onErr && onErr(why(e)));
     return () => { dead = true; if (off) off(); };
@@ -1379,7 +1422,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, kickChar, clearKick, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, putLog, dropLog, watchLogs, kickChar, clearKick, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, watchBackup };
 })();
 </script>
@@ -4733,6 +4776,7 @@ window.CocLive = (() => {
         if (sent === true) s.stale = false;
         if (sent === true) s.at = Date.now();
         liveWatchGrowFor(id); // 서버에 시트가 있으니 키퍼의 성장 체크를 받을 수 있음
+        liveWatchLogsFor(v.t); // 이 탁에 공유된 코코포리아 로그도 읽을 수 있음
         if (sent !== "stale") LIVE.pushShare(v.t, id, liveShareData(c), livePic(c)).catch(() => {});
         liveWatchShareFor(v.t);
         paintLive();
@@ -4742,6 +4786,7 @@ window.CocLive = (() => {
         s.err = LIVE.why(e);
         // 잠긴 탁: 올리진 못해도 전에 올린 시트가 서버에 있으니 키퍼의 성장 체크와 플레이어 보드 켜짐은 그대로 받음
         liveWatchGrowFor(id);
+        liveWatchLogsFor(v.t);
         liveWatchShareFor(v.t);
         paintLive();
       });
@@ -4824,6 +4869,7 @@ window.CocLive = (() => {
   }
   function paintLive() {
     liveNav();
+    scenSharedPaint();
     const box = $("liveBox");
     if (!box) return; // 보기 전용 시트에선 지워져 있음
     const v = LIVE && C && !viewMode ? liveMap[C.id] : null;
@@ -6277,6 +6323,7 @@ window.CocLive = (() => {
   const liveNormName = s => String(s || "").replace(/\[[^\]]*\]|［[^］]*］|\([^)]*\)|（[^）]*）|【[^】]*】/g, "").replace(/[\s　]/g, "").toLowerCase();
   // 성장 대상이 아닌 판정(특성치·이성·행운·아이디어 등) — 목록에선 개수만 보여 줌
   const LIVE_NOT_SKILL = /이성|正気|SAN|행운|幸運|아이디어|지식|근력|건강|크기|민첩|외모|지능|정신|교육|이동|체력|마력|STR|CON|SIZ|DEX|APP|INT|POW|EDU|LUC|판정$|체크$/i;
+  const LIVE_MAIN_TAB = /^(main|メイン|메인)$/i; // 세션 로그 공유의 기본 탭
   function liveParseLog(html) {
     const doc = new DOMParser().parseFromString(html, "text/html"); // 스크립트는 안 돌아감(글자만 읽음)
     const rolls = [];
@@ -6336,7 +6383,7 @@ window.CocLive = (() => {
     d.className = "dlg wide";
     d.id = "lgDlg";
     d.setAttribute("aria-labelledby", "lgTitle");
-    d.innerHTML = '<h2 id="lgTitle">세션 로그로 성장 체크</h2><div class="field"><label for="lgName">세션 이름 <small>(플레이어 시트에 같이 보여요)</small></label><input class="fi" id="lgName" autocomplete="off"></div><div class="grow-list" id="lgList"></div><p class="dlg-err" id="lgErr" hidden></p><div class="dlg-actions"><button type="button" class="btn" id="lgCancel">취소</button><button type="button" class="btn primary" id="lgSend">플레이어 시트에 성공 체크 보내기</button></div>';
+    d.innerHTML = '<h2 id="lgTitle">세션 로그로 성장 체크</h2><div class="field"><label for="lgName">세션 이름 <small>(플레이어 시트에 같이 보여요)</small></label><input class="fi" id="lgName" autocomplete="off"></div><div class="grow-list" id="lgList"></div><label class="grow-map"><input type="checkbox" id="lgShare" checked> 플레이어 보드 「📜 세션 로그」에도 올리기 — 메인 탭 판정만. 플레이어가 각자 시트에서 시나리오 기록·성장 체크에 써요(로그 출력은 구독자만 돼서)</label><p class="dlg-err" id="lgErr" hidden></p><div class="dlg-actions"><button type="button" class="btn" id="lgCancel">취소</button><button type="button" class="btn primary" id="lgSend">플레이어 시트에 성공 체크 보내기</button></div>';
     document.body.appendChild(d);
     $("lgCancel").addEventListener("click", () => d.close());
     return d;
@@ -6431,12 +6478,22 @@ window.CocLive = (() => {
       $("lgSend").replaceWith(send);
       send.addEventListener("click", async () => {
         const jobs = chars.map(ch => ({ ch, skills: [...(sel.get(ch.x.e.key) || [])] })).filter(j => j.skills.length);
-        if (!jobs.length) { $("lgErr").textContent = "보낼 기능이 없어요."; $("lgErr").hidden = false; return; }
+        const share = !!($("lgShare") && $("lgShare").checked);
+        if (!jobs.length && !share) { $("lgErr").textContent = "보낼 기능이 없어요."; $("lgErr").hidden = false; return; }
         send.disabled = true;
         try {
           await Promise.all(jobs.map(j => LIVE.sendGrow(t, j.ch.x.e.cid, $("lgName").value.trim(), j.skills)));
+          // 플레이어 보드 「세션 로그」에도(2026-12-22) — 메인 탭이 있으면 메인 탭만. 실패해도 성공 체크는 이미 보냄
+          let shared = "";
+          if (share) {
+            const anyMain = rolls.some(x => LIVE_MAIN_TAB.test(x.tab)), use = rolls.filter(x => !anyMain || LIVE_MAIN_TAB.test(x.tab));
+            try {
+              const r = await LIVE.putLog(t, { name: $("lgName").value.trim() || "세션 로그", h: String(cyrb53(html)), nm: "키퍼", tb: [...new Set(use.map(x => x.tab))].join(", "), rows: use.map(x => [x.who, x.name, x.ok, x.secret]) });
+              shared = r.dup ? " 플레이어 보드엔 이미 올라와 있는 로그예요." : " 플레이어 보드 「📜 세션 로그」에도 올렸어요.";
+            } catch (e2) { shared = " 플레이어 보드에는 못 올렸어요 — " + LIVE.why(e2); }
+          }
           d.close();
-          setStatus(jobs.length + "명의 시트에 성공 체크를 보냈어요: " + jobs.map(j => (j.ch.x.c.prof.name || "이름 없음") + "(" + j.skills.join(", ") + ")").join(" · ") + ". 플레이어가 시트를 열면 체크돼요.");
+          setStatus((jobs.length ? jobs.length + "명의 시트에 성공 체크를 보냈어요: " + jobs.map(j => (j.ch.x.c.prof.name || "이름 없음") + "(" + j.skills.join(", ") + ")").join(" · ") + ". 플레이어가 시트를 열면 체크돼요." : "") + shared, /못 올렸어요/.test(shared));
         } catch (err) { $("lgErr").textContent = "보내지 못했어요 — " + LIVE.why(err); $("lgErr").hidden = false; }
         send.disabled = false;
       });
@@ -7052,14 +7109,20 @@ window.CocLive = (() => {
       if (!C || C !== target || viewMode) return;
       const rolls = liveParseLog(html);
       if (!rolls.length) { setStatus("이 파일에서 판정을 못 찾았어요. 코코포리아 「로그 출력」으로 받은 HTML인지 확인해 주세요.", true); return; }
-      const hash = String(cyrb53(html));
+      scenLogRun(rolls, String(cyrb53(html)), file.name);
+    }, () => setStatus("파일을 읽지 못했어요.", true));
+  }
+  // rolls = [{ who, name, ok, secret }] (파일에서 읽었거나 세션에 공유된 로그), hash = 로그 HTML 해시(같은 로그로 두 번 성장 막기), fname = 로그 이름
+  function scenLogRun(rolls, hash, fname) {
+    const target = C;
+    {
       const dupIn = C.scen.find(sc => (sc.logs || []).some(l => l.h === hash));
       const entries = liveSkillEntries(C), me = liveNormName(C.prof.name);
       const who = new Map(); // 말한 사람 → 판정들
       rolls.forEach(x => { if (!who.has(x.who)) who.set(x.who, []); who.get(x.who).push(x); });
       const mine = new Set([...who.keys()].filter(n => { const k = liveNormName(n); return !!(me && k && (k === me || (k.length >= 2 && (me.startsWith(k) || k.startsWith(me))))); }));
       const d = scenLogDialog();
-      $("slName").value = file.name.replace(/\.html?$/i, "").replace(/\s*\[[^\]]*\]\s*$/, "").trim().slice(0, 60);
+      $("slName").value = fname.replace(/\.html?$/i, "").replace(/\s*\[[^\]]*\]\s*$/, "").trim().slice(0, 60);
       $("slErr").hidden = true;
       $("slLock").hidden = !!C.locked;
       $("slPts").hidden = !!C.ptsLock;
@@ -7153,7 +7216,7 @@ window.CocLive = (() => {
         let sc = same;
         if (!sc) { sc = { id: uid(), at: Date.now(), title, changes: [], notes: {}, before: C.snap || snapOf() }; C.scen.push(sc); }
         sc.checks = [...new Set((Array.isArray(sc.checks) ? sc.checks : []).concat(labels))];
-        sc.logs = (Array.isArray(sc.logs) ? sc.logs : []).concat({ at: Date.now(), name: String(file.name).slice(0, 80), h: hash, n: labels.length }).slice(-20);
+        sc.logs = (Array.isArray(sc.logs) ? sc.logs : []).concat({ at: Date.now(), name: String(fname).slice(0, 80), h: hash, n: labels.length }).slice(-20);
         saveNow();
         openChar(C.id);
         const rows = await scenAskStatus(sc); // 이성·행운이 바뀌었는지 물음
@@ -7162,7 +7225,88 @@ window.CocLive = (() => {
           (rows.length ? " " + rows.map(r => (r.k === "SAN" ? "이성 " : r.k === "보상" ? "보상 " : r.k + " ") + r.v[0]).join(", ") + "도 반영했어요." : "") + " 성장 판정은 코코포리아에서 굴리고, 오른 수치를 적은 뒤 「변경 저장」을 누르세요.");
       });
       d.showModal();
-    }, () => setStatus("파일을 읽지 못했어요.", true));
+    }
+  }
+
+  // ---- 세션에 공유된 코코포리아 로그(2026-12-22 사용자 요청) ----
+  // 로그 출력은 구독자만 돼서, 탁의 한 사람이 플레이어 보드(또는 키퍼 보드)에 올리면 그 탁에 연동한 시트는
+  // 「다녀온 시나리오」의 「📜 세션 로그」로 파일과 같은 성장 체크 흐름(scenLogRun)을 씀. 자동으로 넣지는 않고 새 로그는 알림만
+  var liveLogs = {}, liveLogWatch = {};
+  function liveWatchLogsFor(t) {
+    if (!LIVE || !t) return;
+    const w = liveLogWatch[t];
+    if (w && !w.err) return;
+    if (w) w.off();
+    const rec = { err: false };
+    rec.off = LIVE.watchLogs(t, logs => { liveLogs[t] = logs; scenSharedPaint(); scenSharedNotice(t); }, () => { rec.err = true; }); // 서버 규칙을 아직 안 올렸으면 거절 → 다음 전송 뒤 다시
+    liveLogWatch[t] = rec;
+  }
+  const scenUsedLog = (c, h) => (c.scen || []).find(sc => (sc.logs || []).some(l => l.h === h));
+  function scenSharedLogs() { const v = LIVE && C && !viewMode ? liveOf(C.id) : null; return v ? { t: v.t, logs: liveLogs[v.t] || [] } : null; }
+  function scenSharedPaint() {
+    let b = $("scenShared");
+    if (!b) {
+      const host = $("scenLog");
+      if (!host || !LIVE) return;
+      b = Object.assign(document.createElement("button"), { type: "button", className: "btn small", id: "scenShared", hidden: true });
+      b.title = "이 탁 사람이 플레이어 보드에 올린 코코포리아 로그로 성장 체크해요";
+      b.addEventListener("click", scenSharedOpen);
+      host.after(b);
+    }
+    const x = scenSharedLogs(), n = x ? x.logs.filter(l => !scenUsedLog(C, l.h)).length : 0;
+    b.hidden = !x || !x.logs.length;
+    b.textContent = "📜 세션 로그" + (n ? " · 새 " + n : "");
+  }
+  // 새로 올라온 로그 알림: 이 기기에서 로그마다 한 번, 지금 연 시트가 그 탁이고 아직 안 넣었을 때
+  function scenSharedNotice(t) {
+    const x = scenSharedLogs();
+    if (!x || x.t !== t) return;
+    let seen = [];
+    try { seen = JSON.parse(localStorage.getItem(STORE + ":lgseen") || "[]"); } catch (e) {}
+    if (!Array.isArray(seen)) seen = [];
+    const fresh = x.logs.filter(l => !l.mine && !seen.includes(l.id) && !scenUsedLog(C, l.h));
+    if (!fresh.length) return;
+    try { localStorage.setItem(STORE + ":lgseen", JSON.stringify(seen.concat(fresh.map(l => l.id)).slice(-200))); } catch (e) {}
+    setStatus("이 탁에 코코포리아 로그 「" + (fresh[fresh.length - 1].name || "이름 없는 로그") + "」" + (fresh.length > 1 ? " 외 " + (fresh.length - 1) + "개" : "") + "가 올라왔어요 — 아래 「다녀온 시나리오」의 「📜 세션 로그」로 성장 체크하세요.");
+  }
+  function scenSharedDialog() {
+    let d = $("ssDlg");
+    if (d) return d;
+    liveGrowStyle();
+    d = document.createElement("dialog");
+    d.className = "dlg wide";
+    d.id = "ssDlg";
+    d.setAttribute("aria-labelledby", "ssTitle");
+    d.innerHTML = '<h2 id="ssTitle">세션에 올라온 코코포리아 로그</h2><p class="grow-note">이 탁 사람이 플레이어 보드에 올린 로그예요. 고르면 파일로 올릴 때처럼 이 캐릭터가 성공한 판정만 성장 체크해요.</p><div class="grow-list" id="ssList"></div><div class="dlg-actions"><button type="button" class="btn" id="ssClose">닫기</button></div>';
+    document.body.appendChild(d);
+    $("ssClose").addEventListener("click", () => d.close());
+    return d;
+  }
+  const scenSharedUse = l => scenLogRun(l.rows.map(r => ({ who: r[0], name: r[1], ok: !!r[2], secret: !!r[3] })), l.h, l.name);
+  function scenSharedOpen() {
+    if (!C || busy || viewMode) return;
+    const x = scenSharedLogs();
+    if (!x || !x.logs.length) return;
+    const fresh = x.logs.filter(l => !scenUsedLog(C, l.h));
+    if (x.logs.length === 1 && fresh.length === 1) { scenSharedUse(fresh[0]); return; } // 하나뿐이면 바로
+    const d = scenSharedDialog();
+    $("ssList").replaceChildren(...x.logs.slice().reverse().map(l => {
+      const used = scenUsedLog(C, l.h), row = document.createElement("section");
+      row.className = "grow-who";
+      const h = document.createElement("h3");
+      h.append(l.name || "이름 없는 로그");
+      h.appendChild(Object.assign(document.createElement("small"), { textContent: "  판정 " + l.rows.length + "번 · " + (l.mine ? "내가" : (l.nm || "다른 사람") + "이(가)") + " 올림" + (l.tb ? " · " + l.tb + " 탭" : "") }));
+      row.appendChild(h);
+      if (used) row.appendChild(mkSpan("grow-note", "✔ 「" + used.title + "」에 이미 넣었어요."));
+      else {
+        const w = document.createElement("div"), b = Object.assign(document.createElement("button"), { type: "button", className: "btn small primary", textContent: "이 로그로 성장 체크" });
+        b.addEventListener("click", () => { d.close(); scenSharedUse(l); });
+        w.appendChild(b);
+        row.appendChild(w);
+      }
+      return row;
+    }));
+    d.showModal();
   }
 
   // ---- 계정(선택 구글 로그인): 시트 백업·되돌리기, 키퍼 탁 목록 ----
