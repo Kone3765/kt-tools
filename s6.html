@@ -5354,11 +5354,13 @@ window.CocLive = (() => {
     if (!$("svCss")) {
       const st = document.createElement("style");
       st.id = "svCss";
-      st.textContent = ".sv-more{display:flex;align-items:center;gap:7px;margin:4px 0 6px;font-size:14px;cursor:pointer}.sv-more input{width:17px;height:17px;accent-color:var(--accent)}.sv-box{display:grid;gap:6px;margin-bottom:8px}.sv-rows{display:grid;gap:6px}.sv-row{display:flex;gap:6px;align-items:center}.sv-row .sel{flex:1;min-width:0}.sv-row .fi{width:5.5em;flex:none}";
+      st.textContent = ".sv-more{display:flex;align-items:center;gap:7px;margin:4px 0 6px;font-size:14px;cursor:pointer}.sv-more input{width:17px;height:17px;accent-color:var(--accent)}.sv-box{display:grid;gap:6px;margin-bottom:8px}.sv-rows{display:grid;gap:6px}.sv-row{display:flex;gap:6px;align-items:center}.sv-row .sel{flex:1;min-width:0}.sv-row .fi{width:5.5em;flex:none}.sv-row .fi.sv-spec{width:8em}";
       document.head.appendChild(st);
     }
     return d;
   }
+  // 전문 분야 계열 이름(7판은 이름 그대로, 6판은 기능 id → 이름)
+  const famName = fi => (typeof SKILL_BY_ID !== "undefined" && SKILL_BY_ID[MK_FAMS[fi]] && SKILL_BY_ID[MK_FAMS[fi]].name) || MK_FAMS[fi];
   function scenAskStatus(sc) {
     return new Promise(res => {
       const d = scenStatusDialog(), dv = derived(), hasLuk = liveED === "7";
@@ -5382,15 +5384,30 @@ window.CocLive = (() => {
         sel.setAttribute("aria-label", "오른 기능");
         sel.appendChild(new Option("기능 고르기…", ""));
         ents.forEach(e => sel.appendChild(new Option(e.label + " (" + (e.total == null ? "–" : e.total) + ")", e.key)));
+        // 시트에 아직 없는 전문 분야(예술/공예(노래) 등): 계열을 고르고 전문 분야를 적으면 그 줄을 새로 만들어서 성장 칸에 더함
+        const og = document.createElement("optgroup");
+        og.label = "전문 분야를 새로 적기";
+        MK_FAMS.forEach((f, fi) => og.appendChild(new Option(famName(fi) + "(전문 분야 적기…)", "new:" + fi)));
+        sel.appendChild(og);
+        const sp = Object.assign(document.createElement("input"), { className: "fi sv-spec", placeholder: "전문 분야", autocomplete: "off" });
+        sp.hidden = true;
+        sp.setAttribute("aria-label", "전문 분야");
+        sp.setAttribute("list", "svSpecList");
+        sel.onchange = () => {
+          const fi = sel.value.startsWith("new:") ? +sel.value.slice(4) : -1;
+          sp.hidden = fi < 0;
+          if (fi >= 0) { sp.placeholder = "예: " + ((mkSpecList(fi)[0]) || (MK_FAMS[fi] === "lang" ? "영어" : "노래")); $("svSpecList").replaceChildren(...mkSpecList(fi).map(t => new Option(t))); sp.focus(); }
+        };
         const n = Object.assign(document.createElement("input"), { className: "fi", type: "number", placeholder: "+5" });
         n.inputMode = "numeric";
         n.setAttribute("aria-label", "오른 만큼");
         const del = Object.assign(document.createElement("button"), { type: "button", className: "xbtn", textContent: "×" });
         del.setAttribute("aria-label", "이 줄 빼기");
         del.onclick = () => row.remove();
-        row.append(sel, n, del);
+        row.append(sel, sp, n, del);
         $("svSkRows").appendChild(row);
       };
+      if (!$("svSpecList")) document.body.appendChild(Object.assign(document.createElement("datalist"), { id: "svSpecList" }));
       $("svSkRows").replaceChildren();
       $("svMoreOn").checked = false;
       $("svMore").hidden = true;
@@ -5408,17 +5425,33 @@ window.CocLive = (() => {
         if (Number.isNaN(vl)) { err("행운은 0~99 사이 숫자로 적어 주세요."); $("svLuk").focus(); return; }
         const rewards = [];
         if ($("svMoreOn").checked) for (const row of $("svSkRows").children) {
-          const key = row.querySelector("select").value, t = row.querySelector("input").value.trim();
+          const key = row.querySelector("select").value, t = row.querySelector('input[type="number"]').value.trim();
+          const spec = row.querySelector(".sv-spec").value.trim().replace(/[()（）]/g, "").slice(0, 30);
           if (!key && !t) continue;
           const n = Number(t);
           if (!key || !t || !Number.isInteger(n) || !n || Math.abs(n) > 99) { err("오른 기능을 고르고, 오른 만큼을 숫자로 적어 주세요(예: 5)."); return; }
-          rewards.push({ key, n });
+          if (key.startsWith("new:")) {
+            const fi = +key.slice(4);
+            if (!spec) { err(famName(fi) + "의 전문 분야를 적어 주세요(예: " + (mkSpecList(fi)[0] || "노래") + ")."); row.querySelector(".sv-spec").focus(); return; }
+            // 6판 운전은 한 줄만이라 이미 다른 전문 분야가 있으면 새로 못 만듦
+            const one = SKILL_BY_ID[MK_FAMS[fi]];
+            if (one && typeof MULTI !== "undefined" && !MULTI.has(one.id) && peekSkill(one.id).spec && norm(peekSkill(one.id).spec) !== norm(spec)) { err(famName(fi) + "은(는) 한 줄만 있어서 이미 있는 「" + skillLabel(one) + "」을 골라 주세요."); return; }
+          }
+          rewards.push({ key, n, spec });
         }
         const rows = [];
         if (vs != null && san0 != null && vs !== san0) { C.cur.san = vs; if (C.snap) C.snap.san = vs; rows.push({ k: "SAN", v: [san0 + " → " + vs + " (" + signed(vs - san0) + ")"] }); }
         if (vl != null && luk0 != null && vl !== luk0) { C.cur.luk = vl; if (C.snap) C.snap.luk = vl; rows.push({ k: "행운", v: [luk0 + " → " + vl + " (" + signed(vl - luk0) + ")"] }); }
         // 보상: 성장 칸에 더함(직업·관심은 고정이라), 비교 기준도 옮김
-        rewards.forEach(({ key, n }) => {
+        rewards.forEach(r => {
+          const n = r.n;
+          let key = r.key;
+          if (key.startsWith("new:")) { // 전문 분야 줄: 있으면 그 줄, 없으면 새로 만듦
+            const label = mkAddSpec(+key.slice(4), r.spec);
+            const hit = label && allSkillEntries().find(x => norm(x.label) === norm(label));
+            if (!hit) return;
+            key = hit.key;
+          }
           const e = allSkillEntries().find(x => x.key === key);
           if (!e) return;
           if (key.startsWith("x:")) { const x = C.extra.find(y => "x:" + y.id === key); if (!x) return; x.grow = (x.grow || 0) + n; }
