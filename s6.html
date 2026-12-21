@@ -5476,7 +5476,7 @@ window.CocLive = (() => {
       $("svAb").hidden = true;
       $("svAbOn").onchange = () => { $("svAb").hidden = !$("svAbOn").checked; if ($("svAbOn").checked && !$("svAbRows").children.length) addAbRow(); };
       $("svAbAdd").onclick = addAbRow;
-      $("svAbNote").textContent = "바뀐 뒤 값을 적어 주세요. 시트 능력치 옆에 「→ 지금 값」으로 나오고, " + (liveED === "6" ? "HP·MP·데미지 보너스·아이디어·행운·지식" : "체력·마력·피해 보너스·체구·이동력") + "도 다시 계산돼요. 직업·" + (liveED === "6" ? "취미" : "관심") + " 포인트와 기능 초기치는 그대로예요.";
+      $("svAbNote").textContent = "빼앗긴 만큼이 아니라 바뀐 뒤 값을 적어요(예: 근력 55에서 10을 빼앗겼으면 45). " + (liveED === "6" ? "HP·MP·데미지 보너스·행운 등" : "체력·마력·피해 보너스 등") + "은 새 값으로 다시 계산되고, 기능 수치는 그대로예요.";
       if (!$("svSpecList")) document.body.appendChild(Object.assign(document.createElement("datalist"), { id: "svSpecList" }));
       $("svSkRows").replaceChildren();
       $("svMoreOn").checked = false;
