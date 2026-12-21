@@ -273,13 +273,14 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 .sk td.ok, .sk thead th:first-child { padding-left: 2px; padding-right: 2px; }
 .sk td.ok input { accent-color: var(--accent); }
 /* 성공 체크 = 다이스 사이트의 강조색(초록 시트는 초록, 보라 시트는 보라) */
-/* 줄 색: 투자한 기능 = 연한 색, 성공 체크 = 진한 색 (시트 색 계열: 초록/보라) */
-:root { --succ-ink: var(--accent); --inv-bg: #E6F0EB; --succ-bg: #BFDAD0; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --inv-bg: #172925; --succ-bg: #24473F; } }
-:root[data-theme="dark"] { --inv-bg: #172925; --succ-bg: #24473F; }
-:root[data-mode="all"] { --inv-bg: #EFE9F8; --succ-bg: #D6C8F0; }
-@media (prefers-color-scheme: dark) { :root[data-mode="all"]:not([data-theme="light"]) { --inv-bg: #251C33; --succ-bg: #3C2E5A; } }
-:root[data-mode="all"][data-theme="dark"] { --inv-bg: #251C33; --succ-bg: #3C2E5A; }
+/* 줄 색: 찍은 기능 = 시트 색(초록/보라) 진하게, 성장 체크 = 형광 노랑 */
+/* 2026-12-21 사용자 요청: 찍은 기능 = 예전 성장 체크의 진한 색, 성장 체크 = 형광 노랑(초록·보라 시트 공통) */
+:root { --succ-ink: #5E4600; --inv-bg: #BFDAD0; --succ-bg: #FFE066; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --succ-ink: #FFD84D; --inv-bg: #24473F; --succ-bg: #5E4A00; } }
+:root[data-theme="dark"] { --succ-ink: #FFD84D; --inv-bg: #24473F; --succ-bg: #5E4A00; }
+:root[data-mode="all"] { --inv-bg: #D6C8F0; }
+@media (prefers-color-scheme: dark) { :root[data-mode="all"]:not([data-theme="light"]) { --inv-bg: #3C2E5A; } }
+:root[data-mode="all"][data-theme="dark"] { --inv-bg: #3C2E5A; }
 .sk tr.inv > td { background: var(--inv-bg); }
 .sk tr.succ > td { background: var(--succ-bg); }
 .sk tr.succ td.nm { color: var(--succ-ink); font-weight: 700; }
