@@ -200,6 +200,18 @@ th + th, td + td { border-left: 1px solid var(--line); }
 .die i.on { visibility: visible; }
 .die[data-v="?"]::after { content: "?"; position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--pip); }
 .mod { font-family: var(--font-num); font-weight: 600; font-size: 13px; color: var(--muted); white-space: nowrap; margin-left: 2px; }
+/* 바꾼 다이스 수식(시나리오 지정): 눈에 띄게 */
+.row-formula.custom, .roll-btn.custom { color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent); }
+.die b { display: none; }
+.die.num:not([data-v="?"]) b { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-num); font-weight: 700; font-size: 13px; color: var(--pip); }
+.dice-edit { width: 100%; border-collapse: collapse; font-size: 14px; }
+.dice-edit th, .dice-edit td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.dice-edit thead th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.dice-edit .fx { display: flex; align-items: center; gap: 3px; font-family: var(--font-num); font-weight: 600; }
+.dice-edit input { width: 3.4em; font: inherit; font-size: 16px; padding: 3px 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); text-align: center; }
+.dice-edit tr.chg th { color: var(--accent); }
+.dice-edit .rng { font-family: var(--font-num); font-size: 12.5px; color: var(--muted); }
+.dice-edit .def { font-size: 11.5px; color: var(--muted); display: block; font-weight: 400; }
 td.val { width: 1%; white-space: nowrap; text-align: right; }
 .vwrap { display: inline-block; font-family: var(--font-num); font-weight: 600; font-size: 21px; font-variant-numeric: tabular-nums; transform-origin: 100% 50%; min-width: 1.6em; }
 .val.empty .vwrap, .val.spinning .vwrap { color: var(--muted); }
@@ -638,6 +650,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
               한꺼번에 굴리기
             </button>
             <button type="button" class="btn" id="lockBtn">확정</button>
+            <button type="button" class="btn" id="diceBtn">다이스 바꾸기</button>
             <button type="button" class="btn tgl" id="soundToggle" aria-pressed="true" aria-label="주사위 소리">
               <svg viewBox="0 0 24 24" aria-hidden="true" class="when-on"><path d="M4 9h4l5-4v14l-5-4H4V9Zm12.5-1.8a6.5 6.5 0 0 1 0 9.6l-1.4-1.4a4.5 4.5 0 0 0 0-6.8l1.4-1.4Zm2.8-2.8a10.5 10.5 0 0 1 0 15.2l-1.4-1.4a8.5 8.5 0 0 0 0-12.4l1.4-1.4Z"/></svg>
               <svg viewBox="0 0 24 24" aria-hidden="true" class="when-off"><path d="M4 9h4l5-4v14l-5-4H4V9Zm11.3.7 1.4-1.4 2.3 2.3 2.3-2.3 1.4 1.4-2.3 2.3 2.3 2.3-1.4 1.4-2.3-2.3-2.3 2.3-1.4-1.4 2.3-2.3-2.3-2.3Z"/></svg>
@@ -780,6 +793,17 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
       <button type="button" class="btn primary" id="shOk">보기 전용으로 열기</button>
     </div>
   </dialog>
+  <dialog class="dlg wide" id="diceDlg" aria-labelledby="diceDlgTitle">
+    <h2 id="diceDlgTitle">다이스 바꾸기</h2>
+    <p id="diceNote">시나리오가 정한 다이스(어린 탐사자 등)로 굴릴 때 써요. 바꾼 수식은 시트·이미지·키퍼 보드에 표시되고 굴림 기록과 검증에도 들어가요.</p>
+    <div class="table-box"><table class="dice-edit"><thead><tr><th scope="col">능력치</th><th scope="col">개수 D 면 + 더하기 × 곱하기</th><th scope="col">범위</th><th scope="col"></th></tr></thead><tbody id="diceRows"></tbody></table></div>
+    <p class="dlg-err" id="diceErr" hidden></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn" id="diceReset">전부 기본으로</button>
+      <button type="button" class="btn" id="diceCancel">취소</button>
+      <button type="button" class="btn primary" id="diceOk">저장</button>
+    </div>
+  </dialog>
   <dialog class="dlg" id="confirmDlg" aria-labelledby="dlgTitle">
     <h2 id="dlgTitle"></h2>
     <p id="dlgBody"></p>
@@ -797,6 +821,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
     <ul>
       <li class="live-only" hidden><b>실시간 키퍼 보드</b>: 키퍼가 보낸 메이킹 링크로 만든 시트는 고칠 때마다 키퍼 보드에 바로 올라가요. 시트 위 「키퍼 보드 실시간 연동」 띠에 상태가 보이고, 「연동 멈추기」로 멈추고 「다시 연결」로 이을 수 있어요. 플레이어가 시트를 지우거나 연동을 멈춰도 키퍼 보드의 시트는 안 지워져요. 다른 플레이어는 내 시트를 못 봐요(키퍼가 플레이어 보드를 켜면 이미지·능력치·상태·기능·무기와 배경·메모가 「플레이어 보드」에서 서로 보여요. 굴림 기록·소지품은 안 보여요). 이미 있는 시트를 탁에 붙이려면 「받은 링크 열기」에 메이킹 링크를 붙여 넣고 「지금 시트를 이 탁에 연결」을 누르세요.</li>
       <li>캐릭터는 <b>이 브라우저에만</b> 저장돼요. 백업하거나 다른 기기로 옮기거나 키퍼에게 보낼 땐 「파일로 저장」한 JSON 파일을 쓰세요. 받은 사람은 「파일 불러오기」를 누르거나 파일을 이 창에 끌어다 놓으면 보라 시트는 보라로, 초록 시트는 초록으로 똑같이 열려요.</li>
+      <li><b>다이스 바꾸기</b>: 시나리오가 어린 탐사자처럼 다른 다이스를 정하면 능력치 칸 위 「다이스 바꾸기」에서 능력치마다 개수·면·더하기·곱하기를 바꿔요(예: STR 2D6+3). 바꾼 수식은 강조색으로 시트·이미지·키퍼 보드에 보이고, 굴림 기록과 검증에도 들어가요. 연수입·재산은 표를 읽어야 해서 3D6 그대로예요. 보라 시트는 첫 「한꺼번에 굴리기」 전에만, 확정한 시트는 바꿀 수 없어요. 초록 시트에서 바꾸면 그 능력치의 굴린 값은 지워져요.</li>
       <li><b>보라 시트(일괄 굴리기)</b>는 「한꺼번에 굴리기」로만 능력치가 정해지고, 몇 회 굴려서 몇 회째 결과를 골랐는지(「4회 굴림 중 3회째 채택」)가 맨 위 띠와 이미지·파일 이름에 찍혀요. 파일을 열어 숫자를 고치면 「검증 실패」가 떠요. <b>초록 시트(개별 굴리기)</b>는 하나씩 다시 굴리거나 직접 입력할 수 있고, 직접 입력한 능력치엔 「직접」 표시가 붙어요.</li>
       <li>위의 탭으로 굴림 방식을 바꿀 수 있어요. 보라 → 초록은 바로 바뀌고, 초록 → 보라는 확인 창에서 능력치를 지우고 다시 굴려야 해요(보라에서 실수로 초록을 눌렀다면 능력치를 안 건드리고 다시 보라를 누르면 기록이 돌아와요). 「새 캐릭터」는 지금 탭의 방식으로 만들어져요.</li>
       <li>세션 중 성공한 기능은 기능 이름 왼쪽 <b>성공</b> 칸에 체크해 두세요(주황으로 표시돼요). 세션이 끝나고 성장 판정을 한 뒤 늘어난 수치는 <b>성장</b> 칸에 따로 적고, 다 끝나면 「성공 체크 모두 지우기」를 누르면 돼요. 성장한 기능은 합계 옆에 「+N」이 붙어요.</li>
@@ -1261,6 +1286,31 @@ window.CocLive = (() => {
   const INC_DEF = { key: "INC", name: "연수입·재산", n: 3, add: 0 };
   const ROLL_ROWS = [...AB_DEF, INC_DEF];
   const DEF = Object.fromEntries(ROLL_ROWS.map(r => [r.key, r]));
+  const rowValue = (r, dice) => (dice.reduce((x, y) => x + y, 0) + r.add) * (r.mult || 1);
+  // ===== 다이스 수식 바꾸기(2026-12-21 사용자 요청: 시나리오에 따라 어린 탐사자 등 다이스가 다를 때) =====
+  // c.dice = { 능력치 키: { n, s, add, mult } } — 기본과 다른 것만. 굴림 기록 항목에도 그때 수식(f)을 남겨 서명에 넣음. 연수입(INC)은 표라서 못 바꿈
+  const DICE_LIM = { n: [1, 10], s: [2, 100], add: [-50, 50], mult: [1, 10] };
+  const DICE_KEYS = AB_DEF.map(r => r.key);
+  const rowOf = (f, key) => Object.assign({ s: 6, mult: 1 }, DEF[key], f && f[key] && key !== "INC" ? f[key] : null);
+  const rowFor = (c, key) => rowOf(c && c.dice, key);
+  const fmtF = r => { const inner = r.n + "D" + r.s + (r.add > 0 ? "+" + r.add : r.add < 0 ? "−" + -r.add : ""); return r.mult !== 1 ? "(" + inner + ")×" + r.mult : inner; };
+  const fKey = f => JSON.stringify(DICE_KEYS.map(k => (f && f[k] ? [f[k].n, f[k].s, f[k].add, f[k].mult] : 0)));
+  const fSnap = c => (c.dice && Object.keys(c.dice).length ? JSON.parse(JSON.stringify(c.dice)) : null);
+  function normDice(f) {
+    if (!f || typeof f !== "object") return null;
+    const out = {};
+    DICE_KEYS.forEach(k => {
+      const x = f[k];
+      if (!x || typeof x !== "object") return;
+      const v = {};
+      for (const p of ["n", "s", "add", "mult"]) { const n = Number(x[p]); if (!Number.isInteger(n) || n < DICE_LIM[p][0] || n > DICE_LIM[p][1]) return; v[p] = n; }
+      const b = rowOf(null, k);
+      if (v.n !== b.n || v.s !== b.s || v.add !== b.add || v.mult !== b.mult) out[k] = v;
+    });
+    return Object.keys(out).length ? out : null;
+  }
+  // 키퍼 보드 등에 쓰는 한 줄: "근력 2D6+3 · 크기 1D6+6"
+  const diceNote = c => (c.dice ? DICE_KEYS.filter(k => c.dice[k]).map(k => DEF[k].name + " " + fmtF(rowFor(c, k))).join(" · ") : "");
   // 3D6 → [연수입, 재산] (クトゥルフWEBダイス 표, 엔화)
   const INCOME = {
     3: ["150만 엔 이하", "750만 엔 이하"], 4: ["200만 엔", "1,000만 엔"], 5: ["250만 엔", "1,250만 엔"],
@@ -1329,6 +1379,13 @@ window.CocLive = (() => {
     const b = new Uint8Array(1);
     do { crypto.getRandomValues(b); } while (b[0] >= 252);
     return (b[0] % 6) + 1;
+  }
+  // 1~s 고르게 (s = 6이면 원래 d6)
+  function rollDie(s) {
+    if (s === 6) return d6();
+    const b = new Uint32Array(1), lim = Math.floor(4294967296 / s) * s;
+    do { crypto.getRandomValues(b); } while (b[0] >= lim);
+    return (b[0] % s) + 1;
   }
   function toInt(v, lo = 0, hi = 99) {
     const n = parseInt(String(v).replace(/[^\d-]/g, ""), 10);
@@ -1409,9 +1466,12 @@ window.CocLive = (() => {
     out.roll = Object.assign({ rid: uid(), count: 0, at: 0, check: "" }, c.roll || {});
     if (Array.isArray(out.roll.hist)) out.roll.hist = out.roll.hist.filter(e => e && typeof e === "object" && e.dice && typeof e.dice === "object");
     out.ab = Object.assign({}, b.ab);
-    ROLL_ROWS.forEach(r => {
+    const fd = normDice(c.dice);
+    if (fd) out.dice = fd; else delete out.dice;
+    ROLL_ROWS.forEach(r0 => {
+      const r = rowOf(fd, r0.key);
       const a = c.ab && c.ab[r.key];
-      const dice = a && Array.isArray(a.dice) && a.dice.length === r.n && a.dice.every(x => Number.isInteger(x) && x >= 1 && x <= 6) ? a.dice.slice() : null;
+      const dice = a && Array.isArray(a.dice) && a.dice.length === r.n && a.dice.every(x => Number.isInteger(x) && x >= 1 && x <= r.s) ? a.dice.slice() : null;
       const v = a && Number.isFinite(a.v) ? a.v : null;
       out.ab[r.key] = { v, dice };
     });
@@ -1540,12 +1600,12 @@ window.CocLive = (() => {
   }
   // 일괄 굴림 서명: 굴린 기록 전부 + 몇 회째를 채택했는지
   function rollSig(c) {
-    const h = (c.roll.hist || []).map(e => e.at + ":" + ROLL_ROWS.map(r => (e.dice[r.key] || []).join(",")).join(";")).join("/");
+    const h = (c.roll.hist || []).map(e => e.at + ":" + ROLL_ROWS.map(r => (e.dice[r.key] || []).join(",")).join(";") + (e.f ? "~f" + fKey(e.f) : "")).join("/");
     return cyrb53(SALT + "|v2|" + c.mode + "|" + c.roll.rid + "|" + c.roll.count + "|" + (c.roll.lost || 0) + "|" + (c.roll.pick || 0) + "|" + h);
   }
   // 확정 서명: 확정 시각 + 그때 능력치
   function lockSig(c) {
-    return cyrb53(SALT + "|lock|" + c.locked.at + "|" + c.mode + "|" + ROLL_ROWS.map(r => c.ab[r.key].v + ":" + (c.ab[r.key].dice || []).join(",")).join(";"));
+    return cyrb53(SALT + "|lock|" + c.locked.at + "|" + c.mode + "|" + ROLL_ROWS.map(r => c.ab[r.key].v + ":" + (c.ab[r.key].dice || []).join(",")).join(";") + (fSnap(c) ? "|f:" + fKey(c.dice) : ""));
   }
   function verifyRoll(c) {
     if (c.mode !== "all") return true;
@@ -1555,9 +1615,10 @@ window.CocLive = (() => {
     if (c.roll.count !== lost + c.roll.hist.length) return false;
     const entry = c.roll.hist[pick - lost - 1];
     if (!entry) return false;
-    for (const r of ROLL_ROWS) {
-      const a = c.ab[r.key], d = entry.dice[r.key];
-      if (!a.dice || !d || a.dice.join() !== d.join() || a.v !== sum(a.dice) + r.add) return false;
+    if (fKey(c.dice) !== fKey(entry.f)) return false; // 굴린 뒤 다이스 수식을 바꿨으면 실패
+    for (const r0 of ROLL_ROWS) {
+      const r = rowOf(entry.f, r0.key), a = c.ab[r.key], d = entry.dice[r.key];
+      if (!a.dice || !d || a.dice.join() !== d.join() || a.v !== rowValue(r, a.dice)) return false;
     }
     return c.roll.check === rollSig(c);
   }
@@ -1577,12 +1638,15 @@ window.CocLive = (() => {
     d.dataset.v = "?";
     d.setAttribute("aria-hidden", "true");
     for (let i = 0; i < 9; i++) d.appendChild(document.createElement("i"));
+    d.appendChild(document.createElement("b")); // 6면이 아닌 주사위는 숫자로
     return d;
   }
-  function paintDie(d, v) {
+  function paintDie(d, v, sides = 6) {
     d.dataset.v = v == null ? "?" : String(v);
-    const on = v == null ? [] : PIPS[v];
-    [...d.children].forEach((pip, i) => pip.classList.toggle("on", on.includes(i)));
+    d.classList.toggle("num", sides !== 6);
+    const on = v == null || sides !== 6 ? [] : PIPS[v];
+    [...d.querySelectorAll("i")].forEach((pip, i) => pip.classList.toggle("on", on.includes(i)));
+    d.querySelector("b").textContent = v == null || sides === 6 ? "" : String(v);
   }
   function tumble(d, dur) {
     if (!d.animate) return;
@@ -1597,7 +1661,7 @@ window.CocLive = (() => {
       { transform: "translate(0px,0px) rotate(" + turns + "deg) scale(1)" }
     ], { duration: dur, easing: "cubic-bezier(.22,.68,.32,1)" });
   }
-  function shuffle(d, dur, done) {
+  function shuffle(d, dur, done, sides = 6) {
     const t0 = performance.now();
     let last = 0;
     const tick = now => {
@@ -1607,8 +1671,8 @@ window.CocLive = (() => {
       if (now - last >= gap) {
         last = now;
         let v;
-        do { v = d6(); } while (String(v) === d.dataset.v);
-        paintDie(d, v);
+        do { v = rollDie(sides); } while (sides > 1 && String(v) === d.dataset.v);
+        paintDie(d, v, sides);
       }
       requestAnimationFrame(tick);
     };
@@ -1671,18 +1735,20 @@ window.CocLive = (() => {
     body.replaceChildren();
     incomeBody.replaceChildren();
     const all = C.mode === "all", fixed = all || !!C.locked;
-    ROLL_ROWS.forEach(r => {
+    ROLL_ROWS.forEach(r0 => {
       const tr = document.createElement("tr");
-      const formula = r.n + "D6" + (r.add ? "+" + r.add : "");
+      const r = rowFor(C, r0.key), custom = !!(C.dice && C.dice[r.key]);
+      const formula = fmtF(r);
       const label = r.key === "INC" ? '<span class="stat-key" style="font-family:var(--font-body)">연수입<br>재산</span>'
         : '<span class="stat-key">' + r.key + '</span><span class="stat-name">' + r.name + '</span>';
-      tr.innerHTML = '<th scope="row"><div class="stat-cell"><div>' + label + '</div>' + (fixed ? '<span class="row-formula">' + formula + '</span>' : "") + '</div></th>' +
+      tr.innerHTML = '<th scope="row"><div class="stat-cell"><div>' + label + '</div>' + (fixed || custom ? '<span class="row-formula' + (custom ? " custom" : "") + '">' + formula + '</span>' : "") + '</div></th>' +
         '<td><div class="dice-cell"></div></td><td class="val num"></td>';
+      if (custom) tr.querySelector(".row-formula").title = "시나리오용으로 바꾼 다이스 (기본 " + fmtF(rowOf(null, r.key)) + ")";
       const cell = tr.querySelector(".dice-cell"), val = tr.querySelector(".val");
       if (!fixed) {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "roll-btn";
+        btn.className = "roll-btn" + (custom ? " custom" : "");
         btn.textContent = formula;
         btn.setAttribute("aria-label", (r.key === "INC" ? "연수입·재산" : r.key + " " + r.name) + " 굴리기 (" + formula + ")");
         btn.dataset.html2canvasIgnore = "";
@@ -1690,9 +1756,9 @@ window.CocLive = (() => {
         cell.appendChild(btn);
       }
       const dice = [];
-      for (let i = 0; i < r.n; i++) { const d = makeDie(); dice.push(d); cell.appendChild(d); }
-      if (r.add) { const m = document.createElement("span"); m.className = "mod"; m.textContent = "+ " + r.add; cell.appendChild(m); }
-      const e = { tr, dice, out: val };
+      for (let i = 0; i < r.n; i++) { const d = makeDie(); paintDie(d, null, r.s); dice.push(d); cell.appendChild(d); }
+      if (r.add) { const m = document.createElement("span"); m.className = "mod"; m.textContent = (r.add > 0 ? "+ " : "− ") + Math.abs(r.add); cell.appendChild(m); }
+      const e = { tr, dice, out: val, s: r.s };
       if (r.key === "INC") {
         val.innerHTML = '<span class="vwrap"><div class="money"><div><span>연수입</span><b></b><i></i></div><div><span>재산</span><b></b><i></i></div></div></span>';
       } else if (fixed) {
@@ -1731,7 +1797,7 @@ window.CocLive = (() => {
   }
   function renderAbRow(key) {
     const e = els[key], a = C.ab[key];
-    e.dice.forEach((d, i) => paintDie(d, a.dice ? a.dice[i] : null));
+    e.dice.forEach((d, i) => paintDie(d, a.dice ? a.dice[i] : null, e.s));
     e.out.classList.remove("spinning");
     e.out.classList.toggle("empty", a.v == null);
     if (key === "INC") writeValue(key, a.dice ? sum(a.dice) : null);
@@ -1743,27 +1809,27 @@ window.CocLive = (() => {
   // 한 줄 굴리기 (after: 윗줄이 먼저 멈추게 기다릴 약속)
   function roll(key, delay = 0, withSound = true, rate = 0.97 + Math.random() * 0.06, after = null) {
     if (rolling.has(key)) return Promise.resolve(null);
-    const r = DEF[key], e = els[key], g = gen;
-    const final = Array.from({ length: r.n }, d6);
+    const r = rowFor(C, key), e = els[key], g = gen;
+    const final = Array.from({ length: r.n }, () => rollDie(r.s));
     rolling.add(key);
     e.tr.classList.add("rolling");
     if (e.input) e.input.readOnly = true;
     return wait(delay).then(() => new Promise(res => {
       const settle = ((SFX_SETTLE - SFX_START) / rate) * 1000;
-      const shares = r.n === 2 ? [0.72, 1] : [0.66, 0.83, 1];
+      const shares = r.n === 1 ? [1] : r.n === 2 ? [0.72, 1] : r.n === 3 ? [0.66, 0.83, 1] : Array.from({ length: r.n }, (_, i) => (i === r.n - 1 ? 1 : 0.6 + (0.35 * i) / (r.n - 1)));
       for (let i = shares.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shares[i], shares[j]] = [shares[j], shares[i]]; }
       const durs = shares.map(s => (s === 1 ? settle : settle * s + Math.random() * 90));
       if (withSound) playRoll(rate, delay > 0 ? 0.75 : 1);
       e.out.classList.remove("empty");
       e.out.classList.add("spinning");
       const spin = setInterval(() => {
-        const s = sum(Array.from({ length: r.n }, d6));
-        writeValue(key, key === "INC" ? s : s + r.add);
-        if (e.input) e.input.value = String(s + r.add);
+        const dd = Array.from({ length: r.n }, () => rollDie(r.s)), v = rowValue(r, dd);
+        writeValue(key, key === "INC" ? sum(dd) : v);
+        if (e.input) e.input.value = String(v);
       }, 80);
       const lastIdx = shares.indexOf(1);
       let finished = false;
-      const land = i => { if (g !== gen) return; paintDie(e.dice[i], final[i]); retrigger(e.dice[i], "land"); };
+      const land = i => { if (g !== gen) return; paintDie(e.dice[i], final[i], r.s); retrigger(e.dice[i], "land"); };
       const finish = () => {
         if (finished) return;
         finished = true;
@@ -1772,19 +1838,20 @@ window.CocLive = (() => {
         e.tr.classList.remove("rolling");
         rolling.delete(key);
         if (g !== gen) { res(null); return; }
-        C.ab[key] = { v: sum(final) + r.add, dice: final };
+        C.ab[key] = { v: rowValue(r, final), dice: final };
         renderAbRow(key);
         if (e.input) e.input.value = String(C.ab[key].v); // 포커스가 남아 있어도 끝값은 꼭 씀
         retrigger(e.wrap || e.input, key === "INC" ? "pop-soft" : "pop");
         res(final);
       };
       const finishInOrder = () => Promise.resolve(after).then(finish);
-      e.dice.forEach((d, i) => { tumble(d, durs[i]); shuffle(d, durs[i], () => (i === lastIdx ? finishInOrder() : land(i))); });
+      e.dice.forEach((d, i) => { tumble(d, durs[i]); shuffle(d, durs[i], () => (i === lastIdx ? finishInOrder() : land(i)), r.s); });
       setTimeout(finishInOrder, settle + 60);
     }));
   }
   function pushEhist(key, dice, at) {
-    C.ehist.push({ at, key, dice });
+    const f = fSnap(C);
+    C.ehist.push(f ? { at, key, dice, f } : { at, key, dice });
     if (C.ehist.length > 300) C.ehist.splice(0, C.ehist.length - 300);
   }
   async function rollOne(key) {
@@ -1817,7 +1884,8 @@ window.CocLive = (() => {
         if (!Array.isArray(C.roll.hist)) { C.roll.hist = []; C.roll.lost = C.roll.count; }
         C.roll.count += 1;
         C.roll.at = at;
-        C.roll.hist.push({ at, dice: diceSnap(C) });
+        const f = fSnap(C);
+        C.roll.hist.push(f ? { at, dice: diceSnap(C), f } : { at, dice: diceSnap(C) });
         C.roll.pick = C.roll.count;
         C.roll.check = rollSig(C);
       } else pushEhist(null, diceSnap(C), at);
@@ -1831,12 +1899,12 @@ window.CocLive = (() => {
   const KEYS9 = ROLL_ROWS.map(r => r.key);
   const fmtTime = t => { const d = new Date(t), p = x => String(x).padStart(2, "0"); return (d.getMonth() + 1) + "/" + d.getDate() + " " + p(d.getHours()) + ":" + p(d.getMinutes()); };
   const mkSpan = (cls, text) => { const el = document.createElement("span"); el.className = cls; el.textContent = text; return el; };
-  const abilSum = dice => AB_DEF.reduce((t, r) => t + (dice[r.key] ? sum(dice[r.key]) + r.add : 0), 0);
-  function diceText(dice, keys) {
+  const abilSum = (dice, f) => AB_DEF.reduce((t, r) => t + (dice[r.key] ? rowValue(rowOf(f, r.key), dice[r.key]) : 0), 0);
+  function diceText(dice, keys, f) {
     return keys.map(k => {
       const d = dice[k];
       if (!d) return "";
-      return k === "INC" ? "연수입 " + INCOME[sum(d)][0] : k + " " + (sum(d) + DEF[k].add);
+      return k === "INC" ? "연수입 " + INCOME[sum(d)][0] : k + " " + rowValue(rowOf(f, k), d);
     }).filter(Boolean).join(" · ");
   }
   const sameDice = (dice, keys, c) => keys.length > 0 && keys.every(k => dice[k] && c.ab[k].dice && dice[k].join() === c.ab[k].dice.join());
@@ -1847,12 +1915,12 @@ window.CocLive = (() => {
       const lost = c.roll.lost || 0, pick = c.roll.pick || c.roll.count;
       (c.roll.hist || []).forEach((e, i) => {
         const n = lost + i + 1;
-        items.push({ n: n + "회", at: e.at, text: diceText(e.dice, KEYS9), sum: abilSum(e.dice), current: n === pick, tag: "채택", apply: () => adoptAll(n) });
+        items.push({ n: n + "회", at: e.at, text: diceText(e.dice, KEYS9, e.f), sum: abilSum(e.dice, e.f), current: n === pick, tag: "채택", apply: () => adoptAll(n) });
       });
     } else {
       (c.ehist || []).forEach((e, i) => {
         const keys = e.key ? [e.key] : KEYS9.filter(k => e.dice[k]);
-        items.push({ n: "#" + (i + 1), at: e.at, kind: e.key ? "한 줄" : "한꺼번에", text: diceText(e.dice, keys), sum: e.key ? null : abilSum(e.dice), current: sameDice(e.dice, keys, c), tag: "지금 값", apply: () => adoptEach(e) });
+        items.push({ n: "#" + (i + 1), at: e.at, kind: e.key ? "한 줄" : "한꺼번에", text: diceText(e.dice, keys, e.f), sum: e.key ? null : abilSum(e.dice, e.f), current: sameDice(e.dice, keys, c) && keys.every(k => fKey({ [k]: rowOf(e.f, k) }) === fKey({ [k]: rowFor(c, k) })), tag: "지금 값", apply: () => adoptEach(e) });
       });
     }
     return items.reverse();
@@ -1892,7 +1960,7 @@ window.CocLive = (() => {
     if (busy || C.locked || C.mode !== "all") return;
     const e = C.roll.hist[n - (C.roll.lost || 0) - 1];
     if (!e) return;
-    ROLL_ROWS.forEach(r => { const d = e.dice[r.key]; C.ab[r.key] = { v: sum(d) + r.add, dice: d.slice() }; });
+    ROLL_ROWS.forEach(r => { const d = e.dice[r.key]; C.ab[r.key] = { v: rowValue(rowOf(e.f, r.key), d), dice: d.slice() }; });
     C.roll.pick = n;
     C.roll.check = rollSig(C);
     saveNow();
@@ -1901,7 +1969,9 @@ window.CocLive = (() => {
   }
   function adoptEach(e) {
     if (busy || C.locked || C.mode !== "each") return;
-    Object.keys(e.dice).forEach(k => { const d = e.dice[k]; if (d && DEF[k]) C.ab[k] = { v: sum(d) + DEF[k].add, dice: d.slice() }; });
+    const ks = Object.keys(e.dice).filter(k => e.dice[k] && DEF[k]);
+    if (ks.some(k => fKey({ [k]: rowOf(e.f, k) }) !== fKey({ [k]: rowFor(C, k) }))) { setStatus("그때와 다이스 수식이 달라서 그 값으로 되돌릴 수 없어요.", true); return; }
+    Object.keys(e.dice).forEach(k => { const d = e.dice[k]; if (d && DEF[k]) C.ab[k] = { v: rowValue(rowOf(e.f, k), d), dice: d.slice() }; });
     saveNow();
     refresh(true);
     setStatus("그때 굴린 값으로 되돌렸어요.");
@@ -2570,6 +2640,86 @@ window.CocLive = (() => {
     paintCharList();
     lockUi();
   }
+  // ===== 다이스 바꾸기 창 =====
+  function openDiceDlg() {
+    if (!C || busy || C.locked || (C.mode === "all" && C.roll.count > 0)) return;
+    const body = $("diceRows");
+    body.replaceChildren();
+    const rng = r => { const lo = (r.n + r.add) * r.mult, hi = (r.n * r.s + r.add) * r.mult; return lo + "~" + hi; };
+    DICE_KEYS.forEach(k => {
+      const cur = rowFor(C, k), base = rowOf(null, k);
+      const tr = document.createElement("tr");
+      tr.dataset.k = k;
+      const th = document.createElement("th");
+      th.scope = "row";
+      th.append(DEF[k].name, mkSpan("def", "기본 " + fmtF(base)));
+      const fx = document.createElement("td");
+      const box = document.createElement("div");
+      box.className = "fx";
+      const inp = (p, label) => { const x = document.createElement("input"); x.type = "number"; x.inputMode = "numeric"; x.min = DICE_LIM[p][0]; x.max = DICE_LIM[p][1]; x.value = cur[p]; x.dataset.p = p; x.setAttribute("aria-label", DEF[k].name + " " + label); return x; };
+      box.append(inp("n", "주사위 개수"), "D", inp("s", "주사위 면 수"), "+", inp("add", "더하기(빼기는 음수)"), "×", inp("mult", "곱하기"));
+      fx.appendChild(box);
+      const rg = document.createElement("td");
+      rg.className = "rng";
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "btn small";
+      reset.textContent = "기본";
+      const read = () => { const o = {}; box.querySelectorAll("input").forEach(x => { o[x.dataset.p] = Number(x.value); }); return Object.assign({}, base, o); };
+      const paint = () => {
+        const r = read(), ok = ["n", "s", "add", "mult"].every(p => Number.isInteger(r[p]) && r[p] >= DICE_LIM[p][0] && r[p] <= DICE_LIM[p][1]);
+        rg.textContent = ok ? fmtF(r) + " = " + rng(r) : "–";
+        tr.classList.toggle("chg", ok && fmtF(r) !== fmtF(base));
+      };
+      box.addEventListener("input", paint);
+      reset.addEventListener("click", () => { box.querySelectorAll("input").forEach(x => { x.value = base[x.dataset.p]; }); paint(); });
+      const act = document.createElement("td");
+      act.appendChild(reset);
+      tr.append(th, fx, rg, act);
+      body.appendChild(tr);
+      paint();
+    });
+    $("diceNote").textContent = "시나리오가 정한 다이스(어린 탐사자 등)로 굴릴 때 써요. 바꾼 수식은 시트·이미지·키퍼 보드에 표시되고 굴림 기록과 검증에도 들어가요." +
+      (C.mode === "all" ? " 보라 시트는 첫 「한꺼번에 굴리기」 전에만 바꿀 수 있어요." : " 수식을 바꾼 능력치에 굴린 값이 있으면 지워져요(다시 굴려 주세요).");
+    $("diceErr").hidden = true;
+    $("diceDlg").showModal();
+  }
+  async function saveDiceDlg() {
+    if (!C || busy || C.locked || (C.mode === "all" && C.roll.count > 0)) { $("diceDlg").close(); return; }
+    const want = {};
+    for (const tr of $("diceRows").children) {
+      const k = tr.dataset.k, o = {};
+      for (const x of tr.querySelectorAll("input")) {
+        const p = x.dataset.p, n = Number(x.value);
+        if (!Number.isInteger(n) || n < DICE_LIM[p][0] || n > DICE_LIM[p][1]) {
+          $("diceErr").textContent = DEF[k].name + ": 개수 1~10, 면 2~100, 더하기 −50~50, 곱하기 1~10 사이 정수로 적어 주세요.";
+          $("diceErr").hidden = false;
+          x.focus();
+          return;
+        }
+        o[p] = n;
+      }
+      want[k] = o;
+    }
+    const next = normDice(want);
+    if (fKey(next) === fKey(C.dice)) { $("diceDlg").close(); return; }
+    const changed = DICE_KEYS.filter(k => fKey({ [k]: rowOf(next, k) }) !== fKey({ [k]: rowFor(C, k) }));
+    const wipe = changed.filter(k => C.ab[k].dice);
+    $("diceDlg").close();
+    if (wipe.length && !(await askConfirm("다이스를 바꿀까요?", wipe.map(k => DEF[k].name).join("·") + "에 굴린 값이 있어요. 수식이 바뀌니 그 값은 지워져요 — 다시 굴려 주세요.", "바꾸기"))) return;
+    wipe.forEach(k => { C.ab[k] = { v: null, dice: null }; });
+    if (changed.some(k => k === "EDU" || k === "LUK")) C.ageRolls = { edu: [], luck2: null };
+    if (next) C.dice = next; else delete C.dice;
+    saveNow();
+    buildAbil();
+    refresh(true);
+    setStatus(next ? "다이스를 바꿨어요: " + diceNote(C) + "." : "다이스를 전부 기본으로 되돌렸어요.");
+  }
+  $("diceBtn").addEventListener("click", openDiceDlg);
+  $("diceCancel").addEventListener("click", () => $("diceDlg").close());
+  $("diceOk").addEventListener("click", saveDiceDlg);
+  $("diceReset").addEventListener("click", () => { $("diceRows").querySelectorAll("tr").forEach(tr => tr.querySelector(".btn").click()); });
+
   function lockUi() {
     if (viewMode) return; // 링크로 받은 시트(보기 전용)는 버튼·입력이 다 글자로 바뀌어 있음
     const has = !!C;
@@ -2581,6 +2731,12 @@ window.CocLive = (() => {
     $("rollAll").hidden = locked;
     $("lockBtn").hidden = locked;
     $("lockBtn").disabled = !has || busy;
+    $("diceBtn").hidden = locked;
+    const rolledAll = !!(C && C.mode === "all" && C.roll.count > 0);
+    $("diceBtn").disabled = !has || busy || rolledAll;
+    $("diceBtn").title = rolledAll ? "보라 시트는 첫 「한꺼번에 굴리기」 전에만 다이스를 바꿀 수 있어요" : "시나리오가 정한 다이스로 바꿔요(어린 탐사자 등)";
+    $("diceBtn").classList.toggle("tgl", !!(C && C.dice));
+    $("diceBtn").setAttribute("aria-pressed", C && C.dice ? "true" : "false");
     $("charSel").disabled = busy;
     $("newBtn").disabled = busy;
     $("loadJson").disabled = busy;
@@ -3308,7 +3464,7 @@ window.CocLive = (() => {
     td("who", who);
     td("", mkSpan("mbadge " + c.mode, c.mode === "all" ? "일괄" : "개별"));
     const manual = AB_DEF.filter(r => c.ab[r.key].v != null && !c.ab[r.key].dice).map(r => r.key);
-    td("bw", c.mode === "all" ? (c.roll.count ? rollCountText(c) : "아직 안 굴림") : "굴림 " + c.ehist.length + "번" + (manual.length ? " · 직접 입력 " + manual.join("·") : ""));
+    td("bw", (c.mode === "all" ? (c.roll.count ? rollCountText(c) : "아직 안 굴림") : "굴림 " + c.ehist.length + "번" + (manual.length ? " · 직접 입력 " + manual.join("·") : "")) + (c.dice ? " · 다이스 변경: " + diceNote(c) : ""));
     td(c.locked ? "good" : "muted", c.locked ? "✔ " + fmtTime(c.locked.at) : "미확정");
     td(vr.ok ? "good" : "bad", vr.ok ? "✔ 통과" : "⚠ 실패");
     AB_DEF.forEach(r => {
@@ -3417,6 +3573,7 @@ window.CocLive = (() => {
       mkSpan("", c.mode === "all" ? (c.roll.count ? rollCountText(c) : "아직 안 굴림") : "굴림 " + c.ehist.length + "번" + (manual.length ? " · 직접 입력 " + manual.join("·") : "")),
       mkSpan("", c.locked ? "✔ 확정 " + fmtTime(c.locked.at) : "미확정"),
       mkSpan(vr.ok ? "" : "bad", vr.ok ? "검증 ✔ 통과" : "⚠ 검증 실패"));
+    if (c.dice) badges.append(mkSpan("", "다이스 변경: " + diceNote(c)));
     const meta = [c.prof.job, c.prof.age && c.prof.age + "세", c.prof.sex, c.prof.nation, c.prof.era].filter(Boolean).join(" · ");
     const acts = document.createElement("div");
     acts.className = "kc-acts";
