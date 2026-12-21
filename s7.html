@@ -647,6 +647,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
 }
 
 .fi.orig { margin-top: 4px; font-size: 13px; padding-top: 4px; padding-bottom: 4px; }
+.sc-pend { margin: 2px 0 4px; color: var(--accent); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -4188,7 +4189,8 @@ window.CocLive = (() => {
     $("scMemo").value = n.memo || "";
     $("scErr").hidden = true;
     const auto = $("scAuto");
-    auto.replaceChildren(Object.assign(document.createElement("b"), { textContent: init.title ? "이 기록에 정리된 변경" : "지난 저장 이후 바뀐 것 (자동)" }));
+    auto.replaceChildren(Object.assign(document.createElement("b"), { textContent: init.title && !init.pending ? "이 기록에 정리된 변경" : "지난 저장 이후 바뀐 것 (자동)" }));
+    if (init.pending) auto.appendChild(Object.assign(document.createElement("div"), { className: "sc-pend", textContent: "코코포리아 로그를 올린 「" + init.title + "」 기록에 그대로 더해요. 다른 시나리오면 이름을 바꿔 주세요." }));
     if (changes.length) changes.forEach(ch => auto.appendChild(Object.assign(document.createElement("div"), { textContent: ch.k + ": " + ch.v.join(" · ") })));
     else auto.appendChild(Object.assign(document.createElement("div"), { textContent: "시트에서 바뀐 게 없어요 (성장·새 기능·SAN·행운·소지품·무기·광기 기준)." }));
     return new Promise(res => {
@@ -4213,10 +4215,13 @@ window.CocLive = (() => {
     if (!C || busy || !C.locked) return;
     if (!C.snap) C.snap = snapOf();
     const changes = changesSince(C.snap);
-    const r = await openScenDlg("변경 저장 · 시나리오 클리어", changes, {});
+    // 로그를 올린 뒤 성장 칸을 고치고 누른 거면: 그 시나리오 이름을 미리 넣고, 그대로 저장하면 묻지 않고 그 기록에 더함
+    const pend = scenPendingLog();
+    const r = await openScenDlg(pend ? "변경 저장 · 「" + pend.title + "」 성장 정리" : "변경 저장 · 시나리오 클리어", changes, pend ? { title: pend.title, pending: true } : {});
     if (!r || !C.locked) return;
+    if (pend) pend.savedAt = Date.now(); // 이름을 바꿔 새 기록으로 남겨도 다음엔 다시 권하지 않음
     // 같은 이름 기록(로그로 만든 것 등)이 있으면 「동일 시나리오입니까?」 → 같으면 그 기록에 더함
-    const same = await scenAskSame(r.title);
+    const same = pend && scenKey(r.title) === scenKey(pend.title) ? pend : await scenAskSame(r.title);
     if (same) { same.changes = scenMergeChanges(same.changes, changes); same.notes = scenMergeNotes(same.notes, r.notes); same.upd = Date.now(); }
     else C.scen.push({ id: uid(), at: Date.now(), title: r.title, changes, notes: r.notes, before: C.snap }); // before = 이 기록을 지울 때 되돌릴 비교 기준
     C.snap = snapOf();
@@ -6013,6 +6018,15 @@ window.CocLive = (() => {
   // 이 캐릭터가 성공한 판정만 성공(성장) 체크로 더함(이미 체크한 건 안 지움). 미확정 시트는 올리는 순간 지금 능력치로 확정.
   // 같은 이름 시나리오(띄어쓰기 무시)가 있으면 「동일 시나리오입니까?」 → 같으면 그 기록에 더함(은닉 채팅 로그 등), 아니면 새 기록(장편의 다음 세션 등)
   const scenKey = t => String(t || "").replace(/[\s　]/g, "").toLowerCase();
+  // 「변경 저장」 기본 대상: 가장 최근에 로그를 올린 기록이, 그 로그 뒤로 아직 「변경 저장」을 안 받았으면 그 기록
+  // (예전 기록은 savedAt 이 없어서, 이미 「성장」 줄이 있으면 저장 끝난 걸로 봄)
+  function scenPendingLog() {
+    let best = null, bestAt = 0;
+    C.scen.forEach(sc => { const at = Math.max(0, ...(Array.isArray(sc.logs) ? sc.logs : []).map(l => +l.at || 0)); if (at > bestAt) { best = sc; bestAt = at; } });
+    if (!best) return null;
+    const done = best.savedAt || ((best.changes || []).some(x => x.k === "성장") ? Infinity : 0);
+    return bestAt > done ? best : null;
+  }
   async function scenAskSame(title) {
     const sc = C.scen.slice().reverse().find(x => scenKey(x.title) === scenKey(title));
     if (!sc) return null;
