@@ -145,7 +145,7 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
     <h2 id="h-house"><span class="step">3</span>하우스룰 <small>(선택 — 플레이어 시트 맨 위에 「키퍼 하우스룰」로 보여요)</small></h2>
     <div class="hrow">
       <label class="lbl" for="maxRoll">특성치 굴림 최대</label>
-      <input class="fi num" id="maxRoll" type="number" inputmode="numeric" min="0" max="99" placeholder="제한 없음">
+      <input class="fi num" id="maxRoll" type="number" inputmode="numeric" min="0" max="99" placeholder="무제한">
       <span class="hint">회 — 일괄 굴리기에서 넘기면 「더 굴릴까요?」 확인 창이 떠요(굴린 횟수는 그대로 남아요)</span>
     </div>
     <div class="hrow" id="rowBlk"><label class="lbl" for="blocks">굴림 구간 <small>(일괄 굴리기)</small></label><input class="fi blk" id="blocks" autocomplete="off" placeholder="예: 3,3,3 또는 6,3 — 비우면 안 씀">
@@ -153,7 +153,7 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
     <div class="hrow" id="row7"><label class="chk"><input type="checkbox" id="noAge"> 나이 보정 없음 <span class="hint">(나이를 적어도 특성치를 깎거나 교육 향상 판정을 하지 않아요)</span></label></div>
     <div class="hrow" id="row6"><label class="lbl" for="jobf">직업 기능 포인트</label><select class="sel" id="jobf"></select></div>
     <div class="hrow"><label class="lbl" for="swapK">능력치 교환</label><select class="sel" id="swapK"><option value="">교환 없음</option><option value="1">같은 다이스끼리만</option><option value="2">모든 다이스끼리</option><option value="3">모든 다이스끼리 (단 다이스 최소치 이상)</option></select>
-      <span class="swapn" id="swapNW"><label class="lbl" for="swapN">최대</label> <input class="fi num" id="swapN" type="number" inputmode="numeric" min="0" max="99" placeholder="제한 없음"> <span class="hint">회</span></span>
+      <span class="swapn" id="swapNW"><label class="lbl" for="swapN">최대</label> <input class="fi num" id="swapN" type="number" inputmode="numeric" min="0" max="99" placeholder="무제한"> <span class="hint">회</span></span>
       <span class="hint swaph" id="swapHint"></span></div>
     <div class="field"><label for="memo">그 밖의 하우스룰·메모 <small>(메시지에만 들어가요 — 링크엔 글자를 못 담아요)</small></label><input class="fi" id="memo" autocomplete="off" placeholder="예: 크툴루 신화 기능 투자 금지"></div>
     <div class="hrow"><label class="chk"><input type="checkbox" id="obs"> OBS 비표시 켠 채로 만들기 <span class="hint">(시트의 「OBS 비표시」가 체크된 채로 만들어져 코코포리아 말 메모에 [비표시]가 들어가요 — 플레이어가 시트에서 끌 수 있어요)</span></label></div>

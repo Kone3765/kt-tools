@@ -2783,7 +2783,7 @@ window.CocLive = (() => {
       sub = "개별 굴림 없음 · " + (C.roll.count ? rollCountText(C) + stamp : "아직 안 굴림");
     } else {
       const manual = AB_DEF.filter(r => C.ab[r.key].v != null && !C.ab[r.key].dice).map(r => r.key);
-      sub = manual.length ? "직접 입력: " + manual.join("·") : "능력치를 하나씩 굴리거나 직접 입력할 수 있어요";
+      sub = manual.length ? "직접 입력: " + manual.join("·") : ""; // 방식 설명은 위 탭에만(2026-12-22 디자인 검토)
     }
     $("mbSub").textContent = sub;
     $("mbLock").textContent = C.locked ? "✔ 확정 " + fmtTime(C.locked.at) : "미확정";
@@ -3076,7 +3076,8 @@ window.CocLive = (() => {
     if (busy) return;
     saveNow();
     const mode = C ? C.mode : "each";
-    addChar(blankChar(mode));
+    bookDropBlank(); // 손대지 않은 새 시트는 저장 안 함(빈 「이름 없음」이 목록에 남던 것, 2026-12-22)
+    bookAddBlank(mode);
     setStatus(mode === "all" ? "새 일괄 굴리기 시트를 만들었어요. 「한꺼번에 굴리기」로 능력치를 정하세요." : "새 개별 굴리기 시트를 만들었어요.");
   });
   $("rollAll").addEventListener("click", rollAll);
@@ -4617,8 +4618,9 @@ window.CocLive = (() => {
     return r;
   }
   // 캐릭터가 하나도 없을 때 자동으로 띄우는 빈 시트: 손대기 전엔 저장·백업하지 않음(지워도 「이름 없음」이 자꾸 다시 생기던 문제, 2026-12-19)
-  function bookAddBlank() {
-    const c = blankChar("each");
+  // 홈 「새 캐릭터」(#new)·시트 「새 캐릭터」도 같은 방식(2026-12-22 디자인 검토 03: 들어갔다 그냥 나오면 「이름 없음」 카드가 남던 것)
+  function bookAddBlank(mode) {
+    const c = blankChar(mode === "all" ? "all" : "each");
     bookBlank = { id: c.id, snap: null };
     addChar(c);
     if (bookBlank && bookBlank.id === c.id) bookBlank.snap = liveSnap(c);
@@ -4630,8 +4632,10 @@ window.CocLive = (() => {
     const raw = localStorage.getItem(STORE), r = raw && raw !== bookRaw ? bookMerge(raw) : null;
     const strs = new Map(book.order.filter(id => book.chars[id] && !bookIsBlank(id)).map(id => [id, bookStr(book.chars[id])]));
     const out = '{"order":' + JSON.stringify([...strs.keys()]) + ',"chars":{' + [...strs].map(([id, s]) => JSON.stringify(id) + ":" + s).join(",") + '},"current":' + JSON.stringify(book.current || null) + "}";
+    setTimeout(dockPaint, 0); // 💾 상태(저장 실패면 저장 함수가 표시를 남긴 뒤 그림)
     if (out !== raw) localStorage.setItem(STORE, out);
     bookRaw = out;
+    bookSavedAt = Date.now();
     const now = Date.now(), next = {};
     strs.forEach((s, id) => { next[id] = { st: s, mem: s, seen: bookBase[id] ? bookBase[id].seen : now }; });
     bookBase = next;
@@ -4870,6 +4874,7 @@ window.CocLive = (() => {
   function paintLive() {
     liveNav();
     scenSharedPaint();
+    dockPaint();
     const box = $("liveBox");
     if (!box) return; // 보기 전용 시트에선 지워져 있음
     const v = LIVE && C && !viewMode ? liveMap[C.id] : null;
@@ -7320,6 +7325,7 @@ window.CocLive = (() => {
     return b;
   }
   function paintAcct() {
+    dockPaint();
     const b = liveAcctButton();
     if (!b) return;
     const a = liveAcct;
@@ -7340,13 +7346,14 @@ window.CocLive = (() => {
   }
   function liveBackupAll() {
     if (liveSync) return;
-    if (!LIVE || !liveAcct || !liveAcct.google || viewMode) return;
-    Promise.all(book.order.map(id => (book.chars[id] && !bookIsBlank(id) && !liveFresh(id) ? LIVE.backupChar(SHARE_APP, book.chars[id]) : false))).then(r => {
+    if (!LIVE || !liveAcct || !liveAcct.google || viewMode) return Promise.resolve();
+    return Promise.all(book.order.map(id => (book.chars[id] && !bookIsBlank(id) && !liveFresh(id) ? LIVE.backupChar(SHARE_APP, book.chars[id]) : false))).then(r => {
       liveBackupErr = "";
       if (r.includes("stale")) livePullCheck(); // 다른 기기에서 고친 게 계정에 있음 → 받아 옴
       if (r.some(Boolean) || !liveBackupAt) liveBackupAt = Date.now();
       if ($("acDlg") && $("acDlg").open) paintAcctDlg();
-    }, e => { liveBackupErr = LIVE.why(e); if ($("acDlg") && $("acDlg").open) paintAcctDlg(); });
+      dockPaint();
+    }, e => { liveBackupErr = LIVE.why(e); if ($("acDlg") && $("acDlg").open) paintAcctDlg(); dockPaint(); });
   }
   // 키퍼 탁 목록을 계정과 합침(다른 기기에서 만든 탁도 보드 탭에). 목록에서 뺀 탁은 gone에 남겨 다른 기기에서도 빠지게
   function liveSyncTables() {
@@ -7619,13 +7626,173 @@ window.CocLive = (() => {
       else { liveRestorePending = r[1]; setStatus("계정에서 캐릭터를 불러오는 중…"); }
     } else if (location.hash === "#new") {
       bookDropBlank();
-      addChar(blankChar("each"));
-      setStatus("새 캐릭터 시트를 만들었어요. 위의 탭에서 개별 굴리기·일괄 굴리기를 고를 수 있어요.");
+      bookAddBlank();
+      setStatus("새 캐릭터 시트를 만들었어요.");
       clear();
     }
   }
+
+  // ---- 시트 화면 손질(2026-12-22 사용자 결정, 디자인 검토) ----
+  // ① 폰(좁은 화면)에선 도구 줄(파일·공유·코코포리아 …)을 「도구」 버튼 하나로 접음. PC는 그대로 다 펼침
+  // ② 오른쪽 아래 떠 있는 칸 = [☰ 목차] [💾 저장 상태] [남은 수치] — 같이 따라다님.
+  //    💾: 지금 시트가 이 브라우저에 저장됐는지·구글 계정에 백업됐는지. 누르면 바로 저장 + 계정 백업(로그인했으면), 아니면 「파일로 저장」을 권함
+  //    폰에서 입력하는 동안엔 ☰·💾를 숨기고(남은 수치는 남김) 입력칸이 떠 있는 칸 밑에 숨지 않게 올려 줌
+  var bookSavedAt = 0;
+  function sheetUiStyle() {
+    if ($("sheetUiCss")) return;
+    const st = document.createElement("style");
+    st.id = "sheetUiCss";
+    st.textContent =
+      ".mb-sub:empty{display:none}" +
+      ".tools-toggle{display:none}.tools-toggle .chev{transition:transform 120ms ease}html.tools-open .tools-toggle .chev{transform:rotate(180deg)}" +
+      "@media (max-width:600px){.tools-toggle{display:inline-flex}html:not(.tools-open) #toolbar{display:none}}" +
+      "html.viewmode .tools-toggle{display:none!important}" +
+      ".dock{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:40;display:flex;align-items:flex-end;gap:8px}" +
+      ".dock[hidden]{display:none}.dock .ptfloat{position:static}" +
+      ".dock .dk{font:inherit;min-width:44px;height:44px;padding:0 11px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);box-shadow:0 6px 18px rgb(0 0 0 / .16);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap;-webkit-tap-highlight-color:transparent}" +
+      ".dock .dk:hover{border-color:var(--accent)}.dock .dk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}" +
+      ".dock .dk svg{width:20px;height:20px;fill:currentColor;flex:none}" +
+      ".dock .dk.ok{color:var(--accent)}.dock .dk.wait{color:var(--muted)}.dock .dk.warn{color:var(--neg);border-color:var(--neg)}" +
+      ".toc{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(max(16px,env(safe-area-inset-bottom,0px)) + 64px);z-index:41;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0 / .22);padding:6px;display:grid;min-width:190px;max-height:70vh;overflow:auto}" +
+      ".toc[hidden]{display:none}.toc button{font:inherit;font-size:14.5px;text-align:left;border:0;background:none;color:var(--ink);padding:8px 12px;min-height:40px;border-radius:7px;cursor:pointer}" +
+      ".toc button:hover,.toc button:focus-visible{background:var(--accent-soft);outline:none}" +
+      "html.dk-typing .dock .dk,html.dk-typing .toc{display:none}" +
+      "@media (max-width:600px){.dock{gap:6px}.dock .dk .dkt{display:none}.dock .ptfloat{padding:5px 10px 6px}.dock .ptfloat .pf-t{display:none}.dock .ptfloat b{font-size:17px}}";
+    document.head.appendChild(st);
+  }
+  function toolsInit() {
+    const tb = $("toolbar");
+    if (!tb || $("toolsBtn")) return;
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "btn tools-toggle", id: "toolsBtn" });
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"/></svg>도구 <small>파일 · 공유 · 코코포리아</small> <span class="chev" aria-hidden="true">▾</span>';
+    b.setAttribute("aria-expanded", "false");
+    b.setAttribute("aria-controls", "toolbar");
+    const set = on => { document.documentElement.classList.toggle("tools-open", on); b.setAttribute("aria-expanded", on ? "true" : "false"); };
+    b.addEventListener("click", () => set(!document.documentElement.classList.contains("tools-open")));
+    // 폰에서 도구 하나를 누르면 다시 접음(체크 칸은 그대로)
+    tb.addEventListener("click", e => { if (e.target.closest("button") && window.matchMedia("(max-width: 600px)").matches) set(false); });
+    tb.before(b);
+  }
+  // 💾 상태: { cls, short, long }
+  function dockState() {
+    if (!C) return null;
+    if (bookIsBlank(C.id)) return { cls: "wait", short: "저장 전", long: "아직 저장 안 했어요 — 이름을 적거나 능력치를 굴리면 이 브라우저에 자동으로 저장돼요." };
+    if (saveErrAt > bookSavedAt) return { cls: "warn", short: "저장 실패", long: "이 브라우저에 저장하지 못했어요(저장 공간이 부족할 수 있어요)." };
+    if (LIVE && liveAcct && liveAcct.google && !liveFresh(C.id)) {
+      if (LIVE.syncedU(C.id) >= (Number(C.updatedAt) || 0)) return { cls: "ok", short: "백업됨", long: "이 브라우저에 저장됐고 구글 계정에도 백업됐어요. 눌러서 지금 바로 다시 저장할 수 있어요." };
+      if (liveBackupErr) return { cls: "warn", short: "백업 실패", long: "이 브라우저엔 저장됐지만 구글 계정 백업에 실패했어요 — " + liveBackupErr + " · 눌러서 다시 시도하세요." };
+      return { cls: "wait", short: "백업 중", long: "이 브라우저엔 저장됐고 구글 계정에 백업하는 중이에요." };
+    }
+    return { cls: "ok", short: "저장됨", long: "이 브라우저에 저장됐어요" + (LIVE ? " · 구글로 로그인시 백업가능" : "") };
+  }
+  function dockPaint() {
+    const b = $("dkSave");
+    if (!b) return;
+    const s = dockState();
+    if (!s) return;
+    b.className = "dk " + s.cls;
+    b.title = s.long;
+    b.setAttribute("aria-label", "저장 상태: " + s.long);
+    b.lastChild.textContent = s.short;
+  }
+  async function dockSaveClick() {
+    if (!C || busy) return;
+    if (bookIsBlank(C.id)) { setStatus("아직 적은 게 없어서 저장할 게 없어요. 이름을 적거나 능력치를 굴리면 자동으로 저장돼요."); return; }
+    saveNow();
+    if (LIVE && liveAcct && liveAcct.google) {
+      clearTimeout(liveBackupTimer);
+      setStatus("이 브라우저에 저장했어요. 구글 계정에 백업하는 중…");
+      await liveBackupAll();
+      dockPaint();
+      if (liveBackupErr) setStatus("구글 계정 백업에 실패했어요 — " + liveBackupErr + ". 💾를 눌러 다시 시도해 주세요.", true);
+      else setStatus("이 브라우저와 구글 계정에 저장했어요.");
+      return;
+    }
+    dockPaint();
+    if (saveErrAt > bookSavedAt) return; // 실패 안내는 저장 함수가 이미 띄움
+    if (!LIVE) { setStatus("이 브라우저에 저장했어요."); return; } // 로컬 파일판은 로그인이 없음
+    // 로그인 안 했을 때(문구 = 2026-12-22 사용자 지정)
+    if (await askConfirm("이 브라우저에 저장했어요", "구글로 로그인시 백업가능", "구글로 로그인", false, "닫기")) liveAcctClick();
+  }
+  // 목차: 지금 시트에 있는 구역(판마다 조금 다름)
+  function tocItems() {
+    const out = [], pick = (label, el) => { if (el && !el.closest("[hidden]")) out.push([label, el]); };
+    pick("프로필", document.querySelector("#sheet .card.profile"));
+    ["h-abil", "h-derived", "h-skills", "h-weapons", "h-scen", "h-back"].forEach(id => { const h = $(id); if (h) pick(String(h.firstChild && h.firstChild.nodeType === 3 ? h.firstChild.textContent : h.textContent).trim(), h); });
+    pick("소지품 · 백스토리", document.querySelector("#sheet section.notes2"));
+    return out.sort((a, b) => (a[1].compareDocumentPosition(b[1]) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  }
+  function tocToggle(on) {
+    const m = $("tocMenu"), b = $("dkToc");
+    if (!m || !b) return;
+    if (on === undefined) on = m.hidden;
+    if (!on) { if (!m.hidden) { m.hidden = true; b.setAttribute("aria-expanded", "false"); } return; }
+    m.replaceChildren(...tocItems().map(([label, el]) => {
+      const x = Object.assign(document.createElement("button"), { type: "button", textContent: label });
+      x.setAttribute("role", "menuitem");
+      x.addEventListener("click", () => {
+        tocToggle(false);
+        const box = el.closest(".panel, section, .card") || el;
+        window.scrollTo({ top: Math.max(0, box.getBoundingClientRect().top + window.scrollY - 12), behavior: "smooth" });
+        b.focus({ preventScroll: true });
+      });
+      return x;
+    }));
+    m.hidden = false;
+    b.setAttribute("aria-expanded", "true");
+    const first = m.querySelector("button");
+    if (first) first.focus();
+  }
+  function dockInit() {
+    const pf = $("ptFloat");
+    if (!pf || $("dock")) return;
+    const dock = document.createElement("div");
+    dock.className = "dock";
+    dock.id = "dock";
+    dock.setAttribute("data-html2canvas-ignore", "");
+    const toc = Object.assign(document.createElement("button"), { type: "button", className: "dk", id: "dkToc", title: "시트 안 바로가기" });
+    toc.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4V6Zm0 5h16v2H4v-2Zm0 5h16v2H4v-2Z"/></svg><span class="dkt">목차</span>';
+    toc.setAttribute("aria-haspopup", "menu");
+    toc.setAttribute("aria-expanded", "false");
+    toc.setAttribute("aria-controls", "tocMenu");
+    toc.setAttribute("aria-label", "목차");
+    toc.addEventListener("click", () => tocToggle());
+    const save = Object.assign(document.createElement("button"), { type: "button", className: "dk", id: "dkSave" });
+    save.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4Zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm3-10H5V5h10v4Z"/></svg><span class="dkt"></span>';
+    save.addEventListener("click", dockSaveClick);
+    const menu = Object.assign(document.createElement("div"), { className: "toc", id: "tocMenu", hidden: true });
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "시트 안 바로가기");
+    menu.setAttribute("data-html2canvas-ignore", "");
+    pf.parentNode.insertBefore(dock, pf);
+    dock.append(toc, save, pf);
+    dock.after(menu);
+    const sync = () => { dock.hidden = pf.hidden; if (pf.hidden) tocToggle(false); };
+    new MutationObserver(sync).observe(pf, { attributes: true, attributeFilter: ["hidden"] });
+    sync();
+    document.addEventListener("click", e => { if (!menu.hidden && !e.target.closest("#tocMenu, #dkToc")) tocToggle(false); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { tocToggle(false); toc.focus(); } });
+    // 폰: 입력하는 동안 ☰·💾 숨김 + 입력칸이 떠 있는 칸 밑에 숨지 않게
+    const narrow = () => window.matchMedia("(max-width: 600px)").matches;
+    const field = t => t && t.matches && t.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=file]):not([type=range]), textarea, select");
+    document.addEventListener("focusin", e => {
+      if (!narrow() || !field(e.target)) return;
+      document.documentElement.classList.add("dk-typing");
+      const t = e.target;
+      setTimeout(() => {
+        if (document.activeElement !== t || dock.hidden) return;
+        const vv = window.visualViewport, h = vv ? vv.height : innerHeight, r = t.getBoundingClientRect(), cover = pf.hidden ? 0 : pf.getBoundingClientRect().height + 28;
+        if (r.bottom > h - cover) window.scrollBy({ top: r.bottom - (h - cover) + 8, behavior: "smooth" });
+      }, 350);
+    });
+    document.addEventListener("focusout", () => setTimeout(() => { if (!field(document.activeElement)) document.documentElement.classList.remove("dk-typing"); }, 0));
+    dockPaint();
+  }
   function liveStart() {
     liveOpenHash();
+    sheetUiStyle();
+    toolsInit();
+    dockInit();
     // 7판: 「구글 시트에서 가져오기」(파일 불러오기 옆) — 링크 공유된 구글 스프레드시트 캐릭터 시트를 읽어 새 캐릭터로
     if (!$("gsBtn") && $("loadJson") && !viewMode) {
       const g = Object.assign(document.createElement("button"), { type: "button", className: "btn", id: "gsBtn", textContent: "구글 시트에서 가져오기" });
