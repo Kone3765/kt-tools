@@ -6193,7 +6193,7 @@ window.CocLive = (() => {
 
   // ===== 구글 시트에서 가져오기(2026-12-21 사용자 요청) =====
   // 링크 공유된 구글 스프레드시트 주소 + 탭 이름 → 그 탭을 원래 칸 그대로(export csv) + 칸에 걸린 링크(htmlview)로 받아,
-  // 키퍼마다 다른 양식(사용자: 「키퍼가 다양해서」)을 「항목 이름」으로 찾아 읽음. 지금은 7판 시트로만 넣음.
+  // 키퍼마다 다른 양식(사용자: 「키퍼가 다양해서」)을 「항목 이름」으로 찾아 읽음. 6판·7판 시트 둘 다(6판은 2026-12-22).
   // 기능 줄 = 이름 뒤 「초기치 … 합계 · ½ · ⅕」(합계 = 앞 칸 합)로 알아봄 → CCFOLIA 팔레트처럼 이름+수치만 있는 칸은 빠짐.
   // 배분 칸의 뜻(직업/관심/성장/합쳐짐)은 칸 합계를 시트의 직업·관심·성장 점수와 맞춰 봄. 공식 직업 기능은 안 씀
   // (사용자: 「공식 직업기능을 채택하지 않는 마스터가 더 많아서 전부 커스텀 직업으로 넣고 나눠주세요」)
@@ -6254,7 +6254,7 @@ window.CocLive = (() => {
   };
   const GS_AB = { STR: ["근력", "str"], CON: ["건강", "con"], SIZ: ["크기", "siz"], DEX: ["민첩성", "민첩", "dex"], APP: ["외모", "app"], INT: ["지능", "int"], POW: ["정신력", "정신", "pow"], EDU: ["교육", "edu"], LUK: ["행운", "luck", "luk"] };
   const GS_ST = { hp: ["현재체력", "체력", "hp", "내구력"], mp: ["현재마력", "마력", "mp"], san: ["현재이성", "이성치", "이성", "san"] };
-  const GS_POOL = { job: ["직업기능점수", "직업기능포인트", "직업점수", "직업포인트"], hobby: ["관심기능점수", "관심기능포인트", "관심점수", "관심포인트", "흥미기능점수", "취미기능점수"], grow: ["기타기능점수", "스킬성장", "기능성장"] };
+  const GS_POOL = { job: ["직업기능점수", "직업기능포인트", "직업점수", "직업포인트", "직업기능"], hobby: ["관심기능점수", "관심기능포인트", "관심점수", "관심포인트", "흥미기능점수", "취미기능점수", "관심기능"], grow: ["기타기능점수", "스킬성장", "기능성장", "성장기능", "성장기능점수"] };
   const GS_BACK = {
     look: ["겉보기", "외견", "외모묘사"], belief: ["사상/신념", "사상신념", "신념"], people: ["중요한사람들", "중요한사람", "관계"], places: ["의미있는장소들", "의미있는장소", "장소"],
     things: ["소중한물건들", "소중한물건"], traits: ["성격"], scars: ["부상과흉터", "흉터"], phobia: ["공포증과집착증", "공포증"], tomes: ["신화서,주문,유물", "신화서주문유물", "신화서/주문/유물"],
@@ -6262,11 +6262,16 @@ window.CocLive = (() => {
   };
   const GS_NOTE = ["기타", "기타배경및설정", "기타사항", "백스토리", "배경설정"];
   const GS_ITEMS = ["소지품", "소지품및장비", "소지품/장비"];
-  const GS_SCEN = ["다녀온시나리오", "시나리오이력", "참여시나리오"];
-  const GS_WEAP = { name: ["무기"], skill: ["기능", "기능치", "사용기능"], dmg: ["피해", "데미지"], range: ["사거리"], uses: ["공격횟수", "횟수"], ammo: ["장탄수", "탄약", "장탄"], mal: ["고장", "고장률"] };
+  const GS_SCEN = ["다녀온시나리오", "시나리오이력", "참여시나리오", "비이상적경험들(다녀온시나리오)", "비이상적경험들"];
+  const GS_WEAP = { name: ["무기", "무기이름", "무기명"], skill: ["기능", "기능치", "사용기능"], judge: ["판정치", "성공률"], dmg: ["피해", "데미지"], range: ["사거리"], uses: ["공격횟수", "횟수"], ammo: ["장탄수", "탄약", "장탄"], mal: ["고장", "고장률"] };
+  const GS_QUOTE = ["한마디"];
+  const GS_MAD = { temp: ["일시적광기"], long: ["장기적광기"] };
+  const GS_MONEY = ["연봉", "연수입", "재산"]; // 6판 시트엔 칸이 없어 메모로
+  const GS_JOBF = ["직업기능", "직업기능공식", "직업공식"]; // 「교육*20」처럼 공식을 고르는 칸
+  const GS_BACK_NAME = { look: "겉보기", belief: "사상/신념", people: "중요한 사람들", places: "의미 있는 장소들", things: "소중한 물건들", traits: "성격", scars: "부상과 흉터", phobia: "공포증과 집착증", tomes: "신화서·주문·유물", encounters: "기이한 존재들과의 만남" };
   // 값이 아닌 머리글(오른쪽 값 찾기를 멈추는 자리)
   const GS_META = ["템플릿", "제작", "제작·수정", "시트제작", "양식", "남은점수", "최대체력", "최대마력", "최대치", "초기치", "현금", "자산", "소비수준", "생활", "유형", "커스텀", "키/몸무게", "특성치", "기능목록", "프로필", "탐사자정보", "탐사자기능", "전투", "장비", "현금과자산", "현금및자산", "캐릭터설정"];
-  const GS_LABELS = new Set([].concat(...Object.values(GS_PROF), ...Object.values(GS_ST), ...Object.values(GS_POOL), ...Object.values(GS_BACK), GS_NOTE, GS_ITEMS, GS_SCEN, ...Object.values(GS_WEAP), GS_META, ...Object.values(GS_AB)));
+  const GS_LABELS = new Set([].concat(...Object.values(GS_PROF), ...Object.values(GS_ST), ...Object.values(GS_POOL), ...Object.values(GS_BACK), GS_NOTE, GS_ITEMS, GS_SCEN, ...Object.values(GS_WEAP), GS_META, ...Object.values(GS_AB), GS_QUOTE, ...Object.values(GS_MAD), GS_MONEY, GS_JOBF));
   // 특성치 이름: 「근력」「근력 STR」「STR」 등 그 낱말만으로 된 칸
   function gsAbKey(t) {
     const k = gsK(t);
@@ -6279,12 +6284,27 @@ window.CocLive = (() => {
     return "";
   }
 
-  // 시트(칸 배열) 읽기 → { prof, ab, st, pools, skills:[{name, base, alloc:[], total}], allocN, weapons, items, back, notes, scen, quote, links }
-  function gsParse(rows, links) {
+  // 시트(칸 배열) 읽기 → { prof, ab, st, pools, skills:[{name, base, alloc:[], total, succ}], allocN, weapons, items, back, notes, scen, quote, mad, money, jobF, links }
+  // ed = 넣을 시트의 판("6"/"7") — 기능 줄 알아보는 법이 다름
+  function gsParse(rows, links, ed) {
+    // 코코포리아 말 JSON을 조각내 이어 붙이는 열(「{"kind": …」「", "memo": "」「\\n」 …)은 통째로 빼고 읽음
+    {
+      const W0 = Math.max(0, ...rows.map(r => r.length));
+      const frag = t => /"|^\s*\\|\{\s*$|^\s*\}/.test(t);
+      for (let c = 0; c < W0; c++) {
+        let n = 0, f = 0;
+        rows.forEach(r => { const t = r[c]; if (t && t.trim()) { n++; if (frag(t)) f++; } });
+        if (f >= 3 && f * 2 >= n) rows = rows.map(r => { if (!r[c]) return r; const x = r.slice(); x[c] = ""; return x; });
+      }
+    }
     const R = rows.length, W = Math.max(0, ...rows.map(r => r.length));
     const at = (r, c) => (r >= 0 && r < R && c >= 0 && rows[r] && c < rows[r].length ? gsT(rows[r][c]) : "");
     const isLbl = t => GS_LABELS.has(gsK(t)) || !!gsAbKey(t);
-    const linkOf = t => { const k = gsT(t); const l = links.find(x => x.text === k && k); return l ? l.url : ""; };
+    // 칸 글 그대로(줄바꿈 유지) — 백스토리·소지품용
+    const rawAt = (r, c) => String((rows[r] || [])[c] || "").replace(/\r/g, "").trim();
+    // 링크 찾기: 웹 보기 칸 글은 줄바꿈이 빠져 있어 공백을 다 빼고 맞춤
+    const sq = t => String(t || "").replace(/\s+/g, "");
+    const linkOf = t => { const k = sq(t); const l = k && links.find(x => sq(x.text) === k); return l ? l.url : ""; };
     // 항목 이름 오른쪽(12칸 안) 첫 값, 없거나 머리글이면 아래(3줄 안)
     function valAt(r, c, num, rightOnly) {
       const ok = t => t && !isLbl(t) && (!num || gsN(t) != null);
@@ -6296,7 +6316,7 @@ window.CocLive = (() => {
     const cells = [];
     for (let r = 0; r < R; r++) for (let c = 0; c < (rows[r] || []).length; c++) { const t = at(r, c); if (t) cells.push({ r, c, t, k: gsK(t) }); }
     const find = (keys, num, rightOnly) => { for (const x of cells) if (keys.includes(x.k)) { const v = valAt(x.r, x.c, num, rightOnly); if (v) return Object.assign(v, { lr: x.r, lc: x.c }); } return null; };
-    const out = { prof: {}, ab: {}, st: {}, pools: {}, skills: [], allocN: 0, weapons: [], items: [], back: {}, notes: [], scen: [], quote: "", warn: [] };
+    const out = { prof: {}, ab: {}, st: {}, pools: {}, skills: [], allocN: 0, weapons: [], items: [], back: {}, notes: [], scen: [], quote: "", mad: {}, money: [], jobF: "", warn: [] };
     Object.entries(GS_PROF).forEach(([k, keys]) => { const v = find(keys, false); if (v) out.prof[k] = v.t; });
     // 직업 옆 「커스텀」 칸이 있으면 이어 붙임(예: 교수 + 겸 물리학 교수 시간강사)
     const jobL = cells.find(x => GS_PROF.job.includes(x.k));
@@ -6304,74 +6324,125 @@ window.CocLive = (() => {
     // 특성치: 숫자 값이 붙은 첫 칸
     cells.forEach(x => { const key = gsAbKey(x.t); if (!key || out.ab[key] != null) return; const v = valAt(x.r, x.c, true); if (v) out.ab[key] = gsN(v.t); });
     Object.entries(GS_ST).forEach(([k, keys]) => { const v = find(keys, true); if (v) out.st[k] = gsN(v.t); });
+    // 이성 아래 칸이 그 줄 오른쪽 수의 ½이면 ½ 칸 — Liter 양식(6판·7판)은 그 줄이 「½ · 광기 기준 · 현재 · 최대 · 시작」이라
+    // 현재 = 그 줄 가장 큰 수(최대 이성) 바로 왼쪽 수
+    const sv = find(GS_ST.san, true);
+    if (sv && sv.r !== sv.lr) {
+      const nums = (rows[sv.r] || []).map((t, c) => ({ c, n: gsN(t) })).filter(x => x.c > sv.c && x.n != null);
+      if (nums.some(x => x.n > 1 && Math.floor(x.n / 2) === out.st.san)) {
+        const mx = Math.max(...nums.map(x => x.n)), i = nums.findIndex(x => x.n === mx);
+        out.st.san = i > 0 ? nums[i - 1].n : nums.find(x => Math.floor(x.n / 2) === out.st.san).n;
+      }
+    }
     Object.entries(GS_POOL).forEach(([k, keys]) => { const v = find(keys, true, true); if (v) out.pools[k] = gsN(v.t); });
-    // 기능 줄: 글자 칸 뒤 숫자 줄에서 「초기치 … 합계(앞 칸 합) · ½ · ⅕」
-    const seen = new Map();
+    // 기능 줄: 글자 칸 뒤 숫자 줄
+    //  7판 「초기치 … 합계(앞 칸 합) · ½ · ⅕」
+    //  6판 ½·⅕이 없어 「초기치 … 합계」(합계 = 그 줄 마지막 숫자, 99에서 멈추는 양식도) — 이름을 모르는 줄은 아는 기능과 같은 열에 있을 때만
+    //  이름 바로 왼쪽 칸이 체크(TRUE)면 성장 체크
+    const six = ed === "6", seen = new Map();
     cells.forEach(x => {
       if (gsN(x.t) != null || isLbl(x.t) || x.t.length > 30 || /^(true|false)$/i.test(x.t)) return;
       const run = [];
       for (let cc = x.c + 1; cc < Math.min(W, x.c + 14); cc++) { const t = at(x.r, cc); if (t && gsN(t) == null) break; run.push(gsN(t)); }
       const b = run.findIndex(n => n != null);
       if (b < 0) return;
-      for (let k = b + 1; k < run.length; k++) {
-        if (run[k] == null) continue;
-        const sum = run.slice(b, k).reduce((s, n) => s + (n || 0), 0);
-        if (sum !== run[k]) continue;
-        const half = run[k + 1], fifth = run[k + 2];
-        // ½·⅕: 내림. 양식에 따라 1~4는 최소 1로 적기도 함(하이랜드파크 님 양식)
-        const near = (v, d) => v === Math.floor(run[k] / d) || (run[k] >= 1 && v === Math.max(1, Math.floor(run[k] / d)));
-        if (!near(half, 2) || !near(fifth, 5)) continue;
-        const sk = { name: x.t, base: run[b], alloc: run.slice(b + 1, k).map(n => n || 0), total: run[k], r: x.r, c: x.c };
-        const key = gsK(x.t);
-        if (!seen.has(key)) { seen.set(key, sk); out.skills.push(sk); }
-        return;
+      const sumTo = k => run.slice(b, k).reduce((s, n) => s + (n || 0), 0);
+      let k = -1;
+      if (six) {
+        let e = run.length - 1;
+        while (e > b && run[e] == null) e--;
+        if (e > b && (sumTo(e) === run[e] || (run[e] === 99 && sumTo(e) > 99))) k = e;
+      } else {
+        for (let i = b + 1; i < run.length && k < 0; i++) {
+          if (run[i] == null || sumTo(i) !== run[i]) continue;
+          // ½·⅕: 내림. 양식에 따라 1~4는 최소 1로 적기도 함(하이랜드파크 님 양식)
+          const near = (v, d) => v === Math.floor(run[i] / d) || (run[i] >= 1 && v === Math.max(1, Math.floor(run[i] / d)));
+          if (near(run[i + 1], 2) && near(run[i + 2], 5)) k = i;
+        }
       }
+      if (k < 0) return;
+      const key = gsK(x.t);
+      if (seen.has(key)) return;
+      const sk = { name: x.t, base: run[b], raw: run.slice(b + 1, k), total: run[k], r: x.r, c: x.c, succ: /^true$/i.test(at(x.r, x.c - 1)) };
+      seen.set(key, sk);
+      out.skills.push(sk);
     });
     // 배분 칸 개수(가장 흔한 것)
     const cnt = {};
-    out.skills.forEach(s => { cnt[s.alloc.length] = (cnt[s.alloc.length] || 0) + 1; });
+    out.skills.forEach(s => { cnt[s.raw.length] = (cnt[s.raw.length] || 0) + 1; });
     out.allocN = Number(Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0] || 0);
-    out.skills = out.skills.filter(s => s.alloc.length === out.allocN);
-    // 무기 표: 「무기」와 「피해」가 같은 줄에 있는 머리글
-    const wh = cells.filter(x => GS_WEAP.name.includes(x.k)).find(x => cells.some(y => y.r === x.r && GS_WEAP.dmg.includes(y.k)) && at(x.r + 1, x.c));
+    out.skills = out.skills.filter(s => s.raw.length === out.allocN);
+    if (six) { const cs = new Set(out.skills.filter(s => gs6Skill(s.name, out, s.base)).map(s => s.c)); out.skills = out.skills.filter(s => cs.has(s.c)); }
+    // 어느 줄에도 숫자가 없는 배분 칸(합친 칸의 빈자리 등)은 뺌
+    const keep = Array.from({ length: out.allocN }, (_, i) => out.skills.some(s => s.raw[i] != null));
+    out.skills.forEach(s => { s.alloc = s.raw.filter((_, i) => keep[i]).map(n => n || 0); });
+    out.allocN = keep.filter(Boolean).length;
+    // 무기 표: 「무기」와 「피해」가 같은 줄에 있는 머리글. 머리글이 두 줄로 합쳐졌거나 무기 하나가 두 줄인 양식(6판)도 있어 빈 줄을 조금 건너뜀
+    // 「무 기」 같은 구역 제목이 옆에 있기도 해서 아래 3줄 안에 무기 이름이 있는 머리글 먼저
+    const whs = cells.filter(x => GS_WEAP.name.includes(x.k) && cells.some(y => y.r === x.r && GS_WEAP.dmg.includes(y.k)));
+    const wh = whs.find(x => [1, 2, 3].some(d => at(x.r + d, x.c))) || whs[0];
     if (wh) {
       const col = {};
       Object.entries(GS_WEAP).forEach(([k, keys]) => { const y = cells.find(z => z.r === wh.r && keys.includes(z.k) && (k !== "name" || z.c === wh.c)); if (y) col[k] = y.c; });
-      for (let r = wh.r + 1; r <= wh.r + 8 && r < R; r++) {
+      let gap = 0;
+      for (let r = wh.r + 1; r <= wh.r + 12 && r < R; r++) {
         const name = at(r, col.name);
-        if (!name || isLbl(name)) break;
+        if (!name) { gap++; if (gap >= 3 || (gap >= 2 && out.weapons.length)) break; continue; }
+        if (isLbl(name)) break;
+        gap = 0;
         const end = col.dmg != null ? col.dmg : col.name + 12;
         const mids = [];
         for (let c = col.name + 1; c < end; c++) { const t = at(r, c); if (t && gsN(t) == null) mids.push(t); }
         const skill = col.skill != null ? at(r, col.skill) : mids.length > 1 ? mids[0] + "(" + mids[1] + ")" : mids[0] || "";
         const g = k => (col[k] != null ? at(r, col[k]) : "");
-        out.weapons.push({ name, skill, dmg: g("dmg"), range: g("range"), uses: g("uses"), ammo: g("ammo"), mal: g("mal") });
+        out.weapons.push({ name, skill, judge: g("judge"), dmg: g("dmg"), range: g("range"), uses: g("uses"), ammo: g("ammo"), mal: g("mal") });
       }
     }
-    // 소지품: 이름 칸 오른쪽·아래 네모(오른쪽의 다음 항목 이름까지, 10줄 안)
-    const il = cells.find(x => GS_ITEMS.includes(x.k));
-    if (il) {
+    // 소지품: 이름 칸 오른쪽·아래 네모(오른쪽의 다음 항목 이름까지, 10줄 안). 「장비」가 소지품과 나란히 있으면 거기도(Liter 양식 6판)
+    const ils = cells.filter(x => GS_ITEMS.includes(x.k) || (x.k === "장비" && cells.some(y => y.r === x.r && GS_ITEMS.includes(y.k))));
+    const took = new Set();
+    ils.forEach(il => {
       const stop = cells.find(y => y.r === il.r && y.c > il.c && isLbl(y.t));
       const cMax = stop ? stop.c : il.c + 30;
       for (let r = il.r; r <= il.r + 10 && r < R; r++) {
         if (r > il.r && cells.some(y => y.r === r && y.c < cMax && y.c >= il.c - 1 && isLbl(y.t) && !GS_ITEMS.includes(y.k))) break;
-        for (let c = il.c + (r === il.r ? 1 : 0); c < cMax; c++) { const t = at(r, c); if (t && gsN(t) == null && !isLbl(t) && !/^(true|false)$/i.test(t)) t.split(/\s*[,，、]\s*/).forEach(s => { if (s) out.items.push(s); }); }
+        for (let c = il.c + (r === il.r ? 1 : 0); c < cMax; c++) {
+          const t = at(r, c);
+          if (took.has(r + "," + c)) continue;
+          took.add(r + "," + c);
+          if (t && gsN(t) == null && !isLbl(t) && !/^(true|false)$/i.test(t)) rawAt(r, c).split(/\s*[,，、\n]\s*/).forEach(s => { if (s) out.items.push(s); });
+        }
       }
-    }
+    });
     // 배경: 항목 이름 오른쪽(4칸 안) 또는 아래(3줄 안)의 글
     const backVal = x => { for (let cc = x.c + 1; cc <= x.c + 4; cc++) { const t = at(x.r, cc); if (t) return isLbl(t) || gsN(t) != null ? null : { t, c: cc, r: x.r }; } for (let rr = x.r + 1; rr <= x.r + 3; rr++) { const t = at(rr, x.c); if (t) return isLbl(t) ? null : { t, r: rr, c: x.c }; } return null; };
     const withLink = t => { const u = linkOf(t); return u && !t.includes(u) ? t + "\n" + u : t; };
-    Object.entries(GS_BACK).forEach(([k, keys]) => { const x = cells.find(y => keys.includes(y.k)); const v = x && backVal(x); if (v) out.back[k] = withLink(v.t); });
+    Object.entries(GS_BACK).forEach(([k, keys]) => { const x = cells.find(y => keys.includes(y.k)); const v = x && backVal(x); if (v) out.back[k] = withLink(rawAt(v.r, v.c)); });
     // 「기타」는 흔한 낱말이라 다른 배경 항목(겉보기·관계 등)이 같은 줄이나 같은 열 4줄 안에 있을 때만
     const backKeys = new Set([].concat(...Object.values(GS_BACK)));
     const nearBack = x => cells.some(y => backKeys.has(y.k) && ((y.r === x.r) || (y.c === x.c && Math.abs(y.r - x.r) <= 4)));
-    GS_NOTE.forEach(key => cells.filter(y => y.k === key && (key !== "기타" || nearBack(y))).forEach(x => { const v = backVal(x); if (v && !out.notes.includes(withLink(v.t))) out.notes.push(withLink(v.t)); }));
+    GS_NOTE.forEach(key => cells.filter(y => y.k === key && (key !== "기타" || nearBack(y))).forEach(x => { const v = backVal(x); const t = v && withLink(rawAt(v.r, v.c)); if (t && !out.notes.includes(t)) out.notes.push(t); }));
     // 다녀온 시나리오: 이름 아래 줄들의 글
     const sl = cells.find(x => GS_SCEN.includes(x.k));
     if (sl) for (let r = sl.r + 1; r <= sl.r + 3 && !out.scen.length; r++) cells.filter(y => y.r === r && y.c >= sl.c && y.c <= sl.c + 40 && gsN(y.t) == null && !isLbl(y.t)).forEach(y => out.scen.push(y.t));
-    // 한마디: 위쪽 3줄 안의 따옴표 글(8자 넘게)
-    const q = cells.find(x => x.r < 4 && x.t.length > 8 && /["“”「」『』']/.test(x.t) && !/^\{/.test(x.t));
+    // 한마디: 「한마디」 칸, 없으면 위쪽 3줄 안의 따옴표 글(8자 넘게). 양식의 안내 문구·『제목』은 뺌
+    // 『 어떤 행복한 가족 이야기 』처럼 문장 부호도 말끝(~다·~요…)도 없는 『』는 시나리오 제목 칸
+    const okQ = t => !/한마디\s*또는\s*비고/.test(t) && !/^『[^』!?~.…,]*[^』!?~.…,다요야지네까죠\s]\s*』$/.test(t);
+    const qv = find(GS_QUOTE, false);
+    const q = qv && okQ(qv.t) ? qv : cells.find(x => x.r < 4 && x.t.length > 8 && /["“”「」『』']/.test(x.t) && !/^\{/.test(x.t) && okQ(x.t));
     if (q) out.quote = q.t;
+    // 광기 체크(일시적·장기적): 항목 이름 오른쪽, 아니면 아래의 체크 칸
+    Object.entries(GS_MAD).forEach(([k, keys]) => {
+      const x = cells.find(y => keys.includes(y.k));
+      if (!x) return;
+      let t = "";
+      for (let cc = x.c + 1; cc <= x.c + 4 && !t; cc++) t = at(x.r, cc);
+      if (!/^(true|false)$/i.test(t)) { t = ""; for (let rr = x.r + 1; rr <= x.r + 2 && !t; rr++) t = at(rr, x.c); }
+      if (/^true$/i.test(t)) out.mad[k] = true;
+    });
+    GS_MONEY.forEach(key => { const v = find([key], false, true); if (v && !/^[-–—]$/.test(v.t)) out.money.push(at(v.lr, v.lc) + " " + v.t); });
+    // 직업 기능 공식을 고르는 칸(「교육*20」 등)
+    for (const x of cells) { if (!GS_JOBF.includes(x.k)) continue; const v = valAt(x.r, x.c, false, true); if (v && /교육|edu/i.test(v.t)) { out.jobF = v.t; break; } }
     out.linksAll = links;
     return out;
   }
@@ -6390,6 +6461,19 @@ window.CocLive = (() => {
     // 한 칸이 직업+관심이면 다음 칸은 성장
     if (out.includes("mixed")) out.forEach((v, i) => { if (v === "hobby" && S[i] !== H) out[i] = "grow"; });
     return { cols: out, sums: S };
+  }
+
+  // 「토야마 스이렌(兎山 睡蓮)」 → 이름 + 원문 이름(괄호 안이 한자·가나·로마자일 때)
+  function gsName(P, nm) {
+    nm = String(nm || "").slice(0, 200);
+    const m = nm.match(/^(.*[가-힣].*?)\s*[（(]([^()（）]*[\u3040-\u30ff\u3400-\u9fffA-Za-z][^()（）]*)[)）]$/);
+    if (m && !P.orig) { P.name = m[1].trim(); P.orig = m[2].trim(); } else P.name = nm;
+  }
+  // 합쳐진 배분 칸 안내(성장 점수까지 한 칸이면 그것도)
+  function gsMixText(p, cols) {
+    const { job: J, hobby: H, grow: G } = p.pools;
+    const all = J != null && H != null && G > 0 && cols.some((v, i) => v === "mixed" && p.skills.reduce((s, x) => s + (x.alloc[i] || 0), 0) === J + H + G);
+    return "이 양식은 " + (all ? "직업·관심·성장" : "직업·관심") + " 포인트를 한 칸에 적어서 전부 「직업」 칸에 넣었어요 — 시트에서 " + (all ? "관심·성장" : "관심") + " 포인트로 나눠 주세요.";
   }
 
   // ---- 7판 시트로 옮기기 ----
@@ -6419,7 +6503,8 @@ window.CocLive = (() => {
     const c = blankChar("each"), warn = [];
     withChar(c, () => {
       const P = c.prof;
-      ["name", "player", "job", "sex", "home", "birth", "nation", "era"].forEach(k => { if (p.prof[k]) P[k] = String(p.prof[k]).slice(0, 200); });
+      if (p.prof.name) gsName(P, p.prof.name);
+      ["player", "job", "sex", "home", "birth", "nation", "era"].forEach(k => { if (p.prof[k]) P[k] = String(p.prof[k]).slice(0, 200); });
       if (p.prof.age) P.age = String(p.prof.age).replace(/세$/, "");
       if (p.quote) P.quote = p.quote;
       Object.entries(p.ab).forEach(([k, v]) => { if (c.ab[k] && Number.isFinite(v)) c.ab[k] = { v: Math.round(v), dice: null }; });
@@ -6454,7 +6539,7 @@ window.CocLive = (() => {
         const tot = ours();
         if (tot != null && tot !== s.total) warn.push("「" + gsT(s.name) + "」 합계가 원래 시트 " + s.total + " → 여기 " + tot + "(초기치 차이 " + signed(tot - s.total) + ").");
       });
-      if (mixed) warn.unshift("이 양식은 직업·관심 포인트를 한 칸에 적어서 전부 「직업」 칸에 넣었어요 — 시트에서 관심 포인트로 나눠 주세요.");
+      if (mixed) warn.unshift(gsMixText(p, cols));
       // 직업 기능 점수 공식: 시트의 직업 점수와 같은 값이 나오는 공식(없으면 교육×4)
       if (p.pools.job != null) {
         const a = abilities(true);
@@ -6474,6 +6559,88 @@ window.CocLive = (() => {
       Object.entries(p.back).forEach(([k, v]) => { if (k in c.back) c.back[k] = v; });
       if (p.items.length) c.notes.items = p.items.join("\n");
       if (p.notes.length) c.notes.backstory = p.notes.join("\n\n");
+      c.scen = p.scen.map(t => ({ id: uid(), at: Date.now(), title: t, changes: [], notes: {}, before: null }));
+      if (lock) { C.locked = { at: Date.now() }; C.locked.sig = lockSig(C); C.snap = snapOf(); }
+    });
+    return { c: normalize(c), warn };
+  }
+
+  // ---- 6판 시트로 옮기기 ----
+  // 양식마다 다른 기능 이름(사용자 6판 양식 두 가지 등) → 이 시트의 기능
+  const GS6_ALIAS = { "컴퓨터": "comp", "전자공학": "elect", "사진술": "photo", "중장비": "heavy", "소총": "rifle", "샷건": "shot", "킥": "kick", "마셜아츠": "ma", "도서관": "lib", "도서관이용": "lib", "언어": "lang", "다른언어": "lang", "공예": "craft" };
+  function gs6Skill(name, p, base) { // → { id, spec } | null
+    let t = gsT(name).replace(/（/g, "(").replace(/）/g, ")"), spec = "";
+    const m = t.match(/^(.+?)\s*\((.*)\)$/);
+    if (m) { t = m[1]; spec = m[2].trim(); }
+    const k = norm(t);
+    let s = SKILLS.find(x => norm(x.name) === k) || SKILL_BY_ID[GS6_ALIAS[k]];
+    // 국적에 따라 이름이 바뀌는 모국어 칸(「일본어」 등): 「~어」이고 초기치가 교육×5
+    if (!s && !m && /어$/.test(k) && k.length <= 6 && p && p.ab && p.ab.EDU != null && base != null && base === Math.min(99, p.ab.EDU * 5)) s = SKILL_BY_ID.own;
+    return s ? { id: s.id, spec: s.spec ? spec : "" } : null;
+  }
+  // p(읽은 시트) + cols(배분 칸 뜻) → 6판 캐릭터. 6판 시트에 칸이 없는 것(출생지·연봉·무기 사거리 등)은 「비이상적 경험 · 메모」로
+  function gsTo6(p, cols, lock) {
+    const c = blankChar("each"), warn = [], memo = [];
+    withChar(c, () => {
+      const P = c.prof;
+      if (p.prof.name) gsName(P, p.prof.name);
+      ["player", "job", "sex", "home", "nation", "era"].forEach(k => { if (p.prof[k]) P[k] = String(p.prof[k]).slice(0, 200); });
+      if (p.prof.age) P.age = String(p.prof.age).replace(/세$/, "");
+      if (p.quote) P.quote = p.quote;
+      if (p.prof.birth) memo.push("출생지: " + p.prof.birth);
+      AB_DEF.forEach(r => { const v = p.ab[r.key]; if (Number.isFinite(v)) c.ab[r.key] = { v: Math.round(v), dice: null }; });
+      let mixed = false;
+      p.skills.forEach(s => {
+        const pts = { job: 0, hobby: 0, grow: 0 };
+        s.alloc.forEach((n, i) => { const t = cols[i]; if (t === "mixed") { pts.job += n; if (n) mixed = true; } else if (pts[t] != null) pts[t] += n; });
+        if (!pts.job && !pts.hobby && !pts.grow && !s.succ) return; // 안 찍은 기능은 그대로(초기치는 시트가 계산)
+        const m = gs6Skill(s.name, p, s.base), label = gsT(s.name).replace(/\(\s*\)$/, "");
+        let tgt = null, ours = null;
+        if (m) {
+          const sk = SKILL_BY_ID[m.id], cur = C.skills[m.id];
+          const taken = cur && (cur.job || cur.hobby || cur.grow || cur.succ || cur.spec) && norm(cur.spec) !== norm(m.spec);
+          if (!taken) { tgt = skillState(m.id); if (sk.spec && m.spec) tgt.spec = m.spec; ours = () => skillTotal(sk); }
+          else if (MULTI.has(m.id)) { const x = { id: uid(), dup: m.id, spec: m.spec, base: sk.base, job: 0, hobby: 0, grow: 0 }; C.extra.push(x); tgt = x; ours = () => extraTotal(x); }
+        }
+        if (!tgt) {
+          const x = { id: uid(), name: label, base: s.base, job: 0, hobby: 0, grow: 0 };
+          C.extra.push(x);
+          tgt = x; ours = () => extraTotal(x);
+          if (!m) warn.push("「" + label + "」은(는) 시트에 없는 기능이라 수동 추가로 넣었어요(초기치 " + s.base + ").");
+        }
+        tgt.job = (tgt.job || 0) + pts.job;
+        tgt.hobby = (tgt.hobby || 0) + pts.hobby;
+        tgt.grow = (tgt.grow || 0) + pts.grow;
+        if (s.succ) tgt.succ = true;
+        const tot = ours();
+        if (tot != null && tot !== s.total) warn.push("「" + label + "」 합계가 원래 시트 " + s.total + " → 여기 " + tot + "(초기치 차이 " + signed(tot - s.total) + ").");
+      });
+      if (mixed) warn.unshift(gsMixText(p, cols));
+      // 직업 기능 공식: 시트에서 고른 공식(「교육*20」 칸), 없으면 시트의 직업 점수와 같은 값이 나오는 공식
+      const a = abilities(true);
+      const want = p.jobF ? norm(p.jobF).replace(/[*xX]/g, "×") : "";
+      const byText = want ? JOB_FORMULAS.find(f => norm(f.label) === want) : null;
+      const fits = p.pools.job == null ? [] : JOB_FORMULAS.filter(f => f.need.every(k => a[k] != null) && f.calc(a) === p.pools.job);
+      const f = byText || fits[0];
+      if (f) c.jobFormula = f.id;
+      if (!byText && fits.length > 1) warn.push("직업 점수 " + p.pools.job + "이(가) 「" + fits.map(x => x.label).join("」 「") + "」 " + (fits.length === 2 ? "둘 다" : "모두") + " 맞아서 앞의 것으로 골랐어요 — 시트의 직업 공식을 확인해 주세요.");
+      else if (!f && p.pools.job != null) warn.push("원래 시트의 직업 점수 " + p.pools.job + "이(가) 6판 직업 공식 어느 것과도 안 맞아요 — 시트에서 직업 공식을 확인해 주세요.");
+      ["hp", "mp", "san"].forEach(k => { if (p.st[k] != null) c.cur[k] = p.st[k]; });
+      if (p.mad.temp) c.mad.temp = true;
+      if (p.mad.long) c.mad.long = true;
+      // 무기: 사용 기능이 무기 기능이면 그 기능, 아니면 시트의 판정치. 「{DB}」(코코포리아 식)는 시트 표기 「DB」로
+      p.weapons.forEach(w => {
+        const sm = w.skill ? gs6Skill(String(w.skill).split("+")[0], p, null) : null;
+        const sid = sm && WEAPON_SKILLS.includes(sm.id) ? sm.id : "";
+        c.weapons.push({ ref: "", name: w.name, skill: sid, judge: sid ? null : gsN(w.judge), dmg: String(w.dmg || "").replace(/\{DB\}/gi, "DB").replace(/(\d)d(\d)/gi, "$1D$2"), mal: w.mal || "", dur: "" });
+        const more = [["사거리", w.range], ["공격 횟수", w.uses], ["탄약", w.ammo]].filter(x => x[1] && !/^[-–—]$/.test(x[1])).map(x => x[0] + " " + x[1]);
+        if (more.length) memo.push(w.name + ": " + more.join(" · "));
+      });
+      if (p.items.length) c.notes.items = p.items.join("\n");
+      const bl = Object.entries(p.back).map(([k, v]) => GS_BACK_NAME[k] + ": " + v);
+      if (p.notes.length || bl.length) c.notes.backstory = p.notes.concat(bl).join("\n\n");
+      if (p.money.length) memo.push(p.money.join(" · "));
+      if (memo.length) c.notes.history = memo.join("\n");
       c.scen = p.scen.map(t => ({ id: uid(), at: Date.now(), title: t, changes: [], notes: {}, before: null }));
       if (lock) { C.locked = { at: Date.now() }; C.locked.sig = lockSig(C); C.snap = snapOf(); }
     });
@@ -6502,7 +6669,6 @@ window.CocLive = (() => {
   let gsState = null;
   function gsOpen() {
     if (busy || viewMode) return;
-    if (liveED !== "7") { setStatus("구글 시트에서 가져오기는 지금 7판 시트만 돼요.", true); return; }
     const d = gsDialog();
     gsState = null;
     $("gsPrev").replaceChildren();
@@ -6531,7 +6697,7 @@ window.CocLive = (() => {
         const tab = !want ? tabs[0] : tabs.find(t => gsK(t.name) === want) || tabs.find(t => gsK(t.name).includes(want));
         if (!tab) { $("gsSt").textContent = "「" + $("gsTabIn").value.trim() + "」 탭이 없어요. 있는 탭: " + tabs.map(t => t.name).join(", "); return; }
         const { rows, links } = await gsTab(id, tab.gid);
-        const p = gsParse(rows, links);
+        const p = gsParse(rows, links, liveED);
         const g = gsGuessCols(p);
         gsState = { p, cols: g.cols, sums: g.sums, tab: tab.name };
         $("gsSt").textContent = "「" + tab.name + "」 탭을 읽었어요.";
@@ -6542,7 +6708,7 @@ window.CocLive = (() => {
     $("gsAdd").onclick = () => {
       if (!gsState) return;
       const lock = !!($("gsLock") && $("gsLock").checked);
-      const { c, warn } = gsTo7(gsState.p, gsState.cols, lock);
+      const { c, warn } = (liveED === "6" ? gsTo6 : gsTo7)(gsState.p, gsState.cols, lock);
       d.close();
       if (boardOpen) setBoard(false);
       bookDropBlank();
@@ -6560,8 +6726,14 @@ window.CocLive = (() => {
     const sec = (title, ...kids) => { const w = el("div", "grow-who"); w.append(el("h3", "", title), ...kids); return w; };
     const kv = list => { const w = el("div", "grow-chips"); list.forEach(([k, v]) => { if (v != null && v !== "") w.append(el("span", "", k + " " + v)); }); return w; };
     const parts = [];
-    const ABN = { STR: "근력", CON: "건강", SIZ: "크기", DEX: "민첩", APP: "외모", INT: "지능", POW: "정신", EDU: "교육", LUK: "행운" };
+    const six = liveED === "6";
+    const ABN = Object.assign({ STR: "근력", CON: "건강", SIZ: "크기", DEX: "민첩", APP: "외모", INT: "지능", POW: "정신", EDU: "교육" }, six ? {} : { LUK: "행운" });
     const missAb = Object.keys(ABN).filter(k => p.ab[k] == null);
+    // 판이 안 맞아 보이면(6판 특성치는 3~21, 7판은 ×5) 맨 위에 알림
+    const abNums = Object.keys(ABN).filter(k => k !== "LUK" && p.ab[k] != null).map(k => p.ab[k]);
+    const edHint = six ? (abNums.some(v => v > 21) ? "⚠ 특성치가 7판 크기(×5)예요 — 7판 시트라면 7판 캐릭터 시트에서 가져오세요." : "")
+      : (abNums.length >= 5 && abNums.every(v => v <= 21) ? "⚠ 특성치가 6판 크기(3~18)예요 — 6판 시트라면 6판 캐릭터 시트에서 가져오세요." : "");
+    if (edHint) parts.push(el("p", "grow-note", edHint));
     parts.push(sec("탐사자", kv([["이름", p.prof.name], ["플레이어", p.prof.player], ["직업", p.prof.job], ["나이", p.prof.age], ["성별", p.prof.sex], ["거주지", p.prof.home], ["출생지", p.prof.birth], ["국적", p.prof.nation], ["시대", p.prof.era]]), p.quote ? el("p", "grow-note", "한마디: " + p.quote) : ""));
     // 현재 체력·마력·이성: 양식마다 자리가 달라(½·최대치·시작값이 붙어 있기도) 여기서 고칠 수 있게
     const stRow = el("div", "grow-map");
@@ -6593,18 +6765,23 @@ window.CocLive = (() => {
     const sk = el("div", "grow-chips");
     p.skills.forEach(x => {
       const pts = x.alloc.map((n, i) => (n ? (GS_COL_NAME[s.cols[i]] || "").replace(/\(.*/, "") + n : "")).filter(Boolean);
-      if (!pts.length) return;
-      const m = gs7Skill(x.name);
-      sk.append(el("span", m ? "" : "", x.name + " " + x.total + " (" + pts.join(" ") + ")" + (m ? "" : " ※수동 추가")));
+      if (!pts.length && !x.succ) return;
+      const m = six ? gs6Skill(x.name, p, x.base) : gs7Skill(x.name);
+      sk.append(el("span", "", x.name.replace(/\(\s*\)$/, "") + " " + x.total + (pts.length ? " (" + pts.join(" ") + ")" : "") + (x.succ ? " ✔성장 체크" : "") + (m ? "" : " ※수동 추가")));
     });
-    parts.push(sec("기능 — 찍은 것만 " + p.skills.filter(x => x.alloc.some(Boolean)).length + "개" + (pools ? " · 시트: " + pools : ""), colRow, sk,
-      s.cols.includes("mixed") ? el("p", "grow-note", "⚠ 직업·관심이 한 칸에 합쳐진 양식이에요 — 직업 칸에 넣을 테니 시트에서 관심 포인트로 나눠 주세요.") : ""));
-    if (p.weapons.length) parts.push(sec("무기", kv(p.weapons.map(w => [w.name, [w.skill, w.dmg].filter(Boolean).join(" · ")]))));
+    const succN = p.skills.filter(x => x.succ).length;
+    parts.push(sec("기능 — 찍은 것만 " + p.skills.filter(x => x.alloc.some(Boolean)).length + "개" + (succN ? " · 성장 체크 " + succN + "개" : "") + (pools ? " · 시트: " + pools : ""), colRow, sk,
+      s.cols.includes("mixed") ? el("p", "grow-note", "⚠ " + gsMixText(p, s.cols)) : ""));
+    if (p.weapons.length) parts.push(sec("무기", kv(p.weapons.map(w => [w.name, [w.skill, w.judge, w.dmg].filter(Boolean).join(" · ")]))));
     if (p.items.length) parts.push(sec("소지품", el("p", "grow-note", p.items.join(", "))));
-    const BK = { look: "겉보기", belief: "사상/신념", people: "중요한 사람들", places: "의미 있는 장소들", things: "소중한 물건들", traits: "성격", scars: "부상과 흉터", phobia: "공포증과 집착증", tomes: "신화서·주문·유물", encounters: "기이한 존재들과의 만남" };
-    const bl = Object.entries(p.back).map(([k, v]) => BK[k] + ": " + v).concat(p.notes.map(v => "백스토리: " + v));
+    const bl = Object.entries(p.back).map(([k, v]) => GS_BACK_NAME[k] + ": " + v).concat(p.notes.map(v => "백스토리: " + v));
     if (bl.length) { const w = el("div", ""); bl.forEach(t => w.append(el("p", "grow-note", t.length > 160 ? t.slice(0, 160) + "…" : t))); parts.push(sec("배경 · 백스토리(링크는 주소째 넣어서 시트 칸 아래에 눌러서 여는 링크로 나와요)", w)); }
     if (p.scen.length) parts.push(sec("다녀온 시나리오", el("p", "grow-note", p.scen.join(" / "))));
+    // 6판: 시트에 칸이 없어 「비이상적 경험 · 메모」로 가는 것
+    const memo = six ? [p.prof.birth ? "출생지: " + p.prof.birth : "", p.money.join(" · ")].filter(Boolean) : [];
+    if (memo.length) parts.push(sec("메모 칸으로(「비이상적 경험 · 메모」)", el("p", "grow-note", memo.join(" / "))));
+    const madT = [p.mad.temp ? "일시적 광기" : "", p.mad.long ? "장기적 광기" : ""].filter(Boolean);
+    if (madT.length) parts.push(sec("광기", el("p", "grow-note", madT.join(" · ") + " 체크도 옮겨요.")));
     const lk = el("label", "grow-map");
     const cb = Object.assign(document.createElement("input"), { type: "checkbox", id: "gsLock" });
     cb.checked = !s.cols.includes("mixed") && !missAb.length;
@@ -7990,7 +8167,7 @@ window.CocLive = (() => {
   function liveStart() {
     liveOpenHash();
     // 7판: 「구글 시트에서 가져오기」(파일 불러오기 옆) — 링크 공유된 구글 스프레드시트 캐릭터 시트를 읽어 새 캐릭터로
-    if (liveED === "7" && !$("gsBtn") && $("loadJson") && !viewMode) {
+    if (!$("gsBtn") && $("loadJson") && !viewMode) {
       const g = Object.assign(document.createElement("button"), { type: "button", className: "btn", id: "gsBtn", textContent: "구글 시트에서 가져오기" });
       g.title = "링크 공유된 구글 스프레드시트의 캐릭터 시트(탭)를 읽어 새 캐릭터로 넣어요";
       g.addEventListener("click", gsOpen);
