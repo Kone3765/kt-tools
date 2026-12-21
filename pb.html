@@ -109,6 +109,7 @@ td.down { color: var(--neg); font-weight: 600; }
 /* 제일 높은 값 강조 — 「사람별」 카드의 .top(그리드)과 이름이 겹쳐 칸이 표에서 빠지고 옆 칸과 합쳐지던 것(2026-12-21 사용자 제보) → best로 */
 th .rstar { color: var(--accent); margin-right: 4px; font-weight: 700; }
 th.rec { font-weight: 700; }
+tr.recend > * { border-bottom: 2px solid var(--accent); }
 .rlegend { margin-top: 6px; }
 td.best { font-weight: 600; color: var(--accent); background: var(--accent-soft); }
 .empty { margin: 0; padding: 28px 16px; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; }
@@ -881,8 +882,12 @@ window.CocLive = (() => {
     const table = el("table"), hr = el("tr"), head = el("thead"), body = el("tbody");
     hr.append(el("th", "", "기능"), ...who.map(x => { const th = el("th", "", x.name || "이름 없음"); th.scope = "col"; th.append(el("small", "", mine.has(x.cid) ? "나" : x.player || " ")); return th; }));
     head.append(hr);
-    [...rows].sort((a, b) => a[0].localeCompare(b[0], "ko")).forEach(([s, ns]) => {
-      const tr = el("tr"), th = el("th", rec.has(skKey(s)) ? "rec" : "", s), nums = who.map((_, i) => ns[i]).filter(n => typeof n === "number"), top = nums.length ? Math.max(...nums) : null; // 혼자만 찍은 기능도 강조(2026-12-21 사용자 요청)
+    // ★추천 기능을 위에 모아서(2026-12-21 사용자 요청), 그 안·밖은 가나다. 추천 묶음 마지막 줄 아래에 굵은 선
+    const isRec = s => rec.has(skKey(s));
+    const order = [...rows].sort((a, b) => isRec(b[0]) - isRec(a[0]) || a[0].localeCompare(b[0], "ko"));
+    const lastRec = order.filter(([s]) => isRec(s)).length - 1;
+    order.forEach(([s, ns], idx) => {
+      const tr = el("tr", idx === lastRec && idx < order.length - 1 ? "recend" : ""), th = el("th", rec.has(skKey(s)) ? "rec" : "", s), nums = who.map((_, i) => ns[i]).filter(n => typeof n === "number"), top = nums.length ? Math.max(...nums) : null; // 혼자만 찍은 기능도 강조(2026-12-21 사용자 요청)
       th.scope = "row";
       if (rec.has(skKey(s))) { const star = el("span", "rstar", "★"); star.title = "키퍼 추천 기능"; th.prepend(star); }
       tr.append(th, ...who.map((_, i) => (i in ns ? el("td", ns[i] != null && ns[i] === top ? "best" : "", ns[i] == null ? "–" : ns[i]) : el("td", "no", "·"))));
