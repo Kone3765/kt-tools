@@ -772,7 +772,7 @@ window.CocLive = (() => {
   function loadTables() { try { const x = JSON.parse(localStorage.getItem(TABLES_KEY) || "[]"); return Array.isArray(x) ? x.filter(o => o && typeof o === "object") : []; } catch (e) { return []; } }
   function putTable(lv) { // 탁 목록에 넣거나 이름 갱신(시트 키퍼 보드가 이 목록으로 탭을 만듦)
     const list = loadTables(), i = list.findIndex(o => o.t === lv.t);
-    if (i >= 0) { list[i].k = lv.k; list[i].title = tableTitle(); } else list.push({ t: lv.t, k: lv.k, title: tableTitle(), at: Date.now() });
+    if (i >= 0) { list[i].k = lv.k; list[i].title = tableTitle(); list[i].ed = st.ed; } else list.push({ t: lv.t, k: lv.k, title: tableTitle(), at: Date.now(), ed: st.ed }); // ed: 「내 캐릭터」에서 그 판 키퍼 보드로 바로
     try { localStorage.setItem(TABLES_KEY, JSON.stringify(list)); } catch (e) {}
   }
   const boardLink = () => { const lv = live(); return lv ? sheetURL(st.ed) + "#board." + lv.t + "." + lv.k + (tableTitle() ? "." + b64u(new TextEncoder().encode(tableTitle())) : "") : ""; };

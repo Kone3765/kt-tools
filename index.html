@@ -53,6 +53,18 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
 .dlg p { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
 .dlg label { display: flex; align-items: center; gap: 7px; font-size: 14px; margin: 0 0 12px; cursor: pointer; }
 .dlg .row { display: flex; justify-content: flex-end; gap: 8px; }
+.tables { display: grid; gap: 8px; margin: 14px 0 4px; }
+.tables > h2 { margin: 0; font-size: 15px; font-weight: 700; }
+.tables > h2 small { font-weight: 400; color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+.tb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.tb .tn { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; flex: 1 1 14em; min-width: 0; }
+.tb .tn b { font-size: 15px; overflow-wrap: anywhere; }
+.tb .who { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.tb .role { font-size: 11.5px; font-weight: 700; border-radius: 4px; padding: 1px 6px; border: 1px solid var(--line); color: var(--accent); white-space: nowrap; }
+.tb .ta { display: flex; flex-wrap: wrap; gap: 6px; }
+.tb .btn { height: 32px; font-size: 13px; padding: 0 10px; }
+.tables details summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 2px 0; }
+.tables details[open] { display: grid; gap: 8px; }
 .btn.danger { background: #A33A2E; border-color: #A33A2E; color: #fff; }
 .pic { width: 76px; height: 76px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; display: grid; place-items: center; font-family: var(--font-display); font-size: 28px; color: var(--muted); }
 .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -88,11 +100,11 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
       <h1>내 캐릭터</h1>
     </div>
     <div class="acts">
-      <a class="btn" id="pbBtn" href="pb.html" hidden>👥 플레이어 보드</a>
       <a class="btn e6" href="s6.html#new">＋ 6판 새 캐릭터</a>
       <a class="btn e7" href="s7.html#new">＋ 7판 새 캐릭터</a>
     </div>
   </header>
+  <section class="tables" id="tables" hidden aria-labelledby="tblTitle"></section>
   <div class="bar">
     <div class="seg" role="group" aria-label="판 고르기" id="seg">
       <button type="button" data-ed="" aria-pressed="true">전체<small id="n-all"></small></button>
@@ -723,8 +735,66 @@ window.CocLive = (() => {
     empty.hidden = list.length > 0;
     empty.textContent = all.length ? "찾는 캐릭터가 없어요." : "아직 캐릭터가 없어요. 위의 「6판 새 캐릭터」·「7판 새 캐릭터」로 만들어 보세요.";
     paintAcct(all);
-    // 탁에 들어간 시트가 있을 때만 「플레이어 보드」
-    $("pbBtn").hidden = !["coc6", "coc7"].some(k => { try { return Object.values(JSON.parse(localStorage.getItem(k + "-chara-sheet-v1:live") || "{}")).some(x => x && x.t); } catch (e) { return false; } });
+    paintTables();
+  }
+
+  // ---- 지금 탁: 참가 중인 탁(플레이어 보드) + 내가 키퍼인 탁(키퍼 보드) — 2026-12-21 사용자 요청 ----
+  const T_OK = t => /^[A-Za-z0-9_-]{8,24}$/.test(String(t || "")), K_OK = k => /^[A-Za-z0-9_-]{16,40}$/.test(String(k || ""));
+  const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const titleSeg = title => (title ? "." + b64u(new TextEncoder().encode(title)) : "");
+  const pbLink = (t, title) => "pb.html#t." + t + titleSeg(title);
+  const kbLink = (ed, t, k, title) => "s" + ed + ".html#board." + t + "." + k + titleSeg(title);
+  function paintTables() {
+    const box = $("tables"), by = new Map();
+    const get = (t, title) => { if (!by.has(t)) by.set(t, { t, title: "", chars: [], k: "", ed: "", at: 0 }); const x = by.get(t); if (title && !x.title) x.title = str(title).slice(0, 40); return x; };
+    SRC.forEach(s => {
+      let m = null;
+      try { m = JSON.parse(localStorage.getItem(s.key + ":live") || "{}"); } catch (e) {}
+      const b = readBook(s);
+      Object.entries(m || {}).forEach(([cid, v]) => {
+        if (!v || v.off || !T_OK(v.t)) return;
+        const c = b && b.chars[cid];
+        if (!c) return;
+        const x = get(v.t, v.title);
+        x.chars.push({ name: str(c.prof && c.prof.name).trim() || "이름 없음", ed: s.ed, cid, page: s.page });
+        x.at = Math.max(x.at, Number(c.updatedAt) || 0);
+      });
+    });
+    let kp = [];
+    try { kp = JSON.parse(localStorage.getItem("coc-live-tables-v1") || "[]"); } catch (e) {}
+    (Array.isArray(kp) ? kp : []).forEach(o => {
+      if (!o || !T_OK(o.t) || !K_OK(o.k)) return;
+      const x = get(o.t, o.title);
+      x.k = o.k;
+      x.ed = o.ed === "6" || o.ed === "7" ? o.ed : "";
+      x.at = Math.max(x.at, Number(o.at) || 0);
+    });
+    const list = [...by.values()].sort((a, b) => b.at - a.at);
+    box.hidden = !list.length;
+    if (!list.length) { box.replaceChildren(); return; }
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const link = (href, text, cls) => { const a = el("a", "btn" + (cls ? " " + cls : ""), text); a.href = href; return a; };
+    const row = x => {
+      const r = el("div", "tb"), tn = el("div", "tn"), ta = el("div", "ta");
+      tn.append(el("b", "", x.title || "이름 없는 탁"));
+      if (x.k) tn.append(el("span", "role", "키퍼"));
+      if (x.chars.length) tn.append(el("span", "role", "참가 중"));
+      if (x.chars.length) tn.append(el("span", "who", x.chars.map(c => c.name + " (" + c.ed + "판)").join(", ")));
+      if (x.k) (x.ed ? [x.ed] : ["6", "7"]).forEach(e => ta.append(link(kbLink(e, x.t, x.k, x.title), "🗂 키퍼 보드" + (x.ed ? "" : " " + e + "판"), "e" + e)));
+      ta.append(link(pbLink(x.t, x.title), "👥 플레이어 보드"));
+      r.append(tn, ta);
+      return r;
+    };
+    const head = el("h2", "", "지금 탁");
+    head.id = "tblTitle";
+    head.append(el("small", "", "참가 중인 탁의 플레이어 보드 · 내가 만든 탁의 키퍼 보드"));
+    const parts = [head, ...list.slice(0, 4).map(row)];
+    if (list.length > 4) {
+      const d = el("details");
+      d.append(el("summary", "", "지난 탁 " + (list.length - 4) + "개 더 보기"), ...list.slice(4).map(row));
+      parts.push(d);
+    }
+    box.replaceChildren(...parts);
   }
 
   // ---- 계정(선택 구글 로그인) ----

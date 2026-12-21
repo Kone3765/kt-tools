@@ -5320,7 +5320,7 @@ window.CocLive = (() => {
   function loadLiveTables() {
     try {
       const x = JSON.parse(localStorage.getItem(LIVE_TABLES_KEY) || "[]");
-      liveTables = Array.isArray(x) ? x.filter(o => o && LIVE_T_RE.test(o.t) && LIVE_K_RE.test(o.k)).map(o => ({ t: o.t, k: o.k, title: String(o.title || "").slice(0, 40), at: Number(o.at) || 0 })) : [];
+      liveTables = Array.isArray(x) ? x.filter(o => o && LIVE_T_RE.test(o.t) && LIVE_K_RE.test(o.k)).map(o => ({ t: o.t, k: o.k, title: String(o.title || "").slice(0, 40), at: Number(o.at) || 0, ed: o.ed === "6" || o.ed === "7" ? o.ed : "" })) : [];
     } catch (e) { liveTables = []; }
   }
   function saveLiveTables(gone) {
@@ -5903,8 +5903,8 @@ window.CocLive = (() => {
     const title = liveTitleOf(m[3]);
     loadLiveTables();
     const i = liveTables.findIndex(x => x.t === m[1]);
-    if (i >= 0) { liveTables[i].k = m[2]; if (title) liveTables[i].title = title; }
-    else liveTables.push({ t: m[1], k: m[2], title, at: Date.now() });
+    if (i >= 0) { liveTables[i].k = m[2]; if (title) liveTables[i].title = title; if (!liveTables[i].ed) liveTables[i].ed = liveED; }
+    else liveTables.push({ t: m[1], k: m[2], title, at: Date.now(), ed: liveED });
     liveTablesBack.add(m[1]); // 「목록에서 빼기」 했던 탁도 링크로 열면 다시 넣음
     liveTablesGone.delete(m[1]);
     saveLiveTables();
@@ -7282,7 +7282,7 @@ window.CocLive = (() => {
       [...(Array.isArray(remote.list) ? remote.list : []), ...liveTables].forEach(o => {
         if (!o || !LIVE_T_RE.test(o.t) || !LIVE_K_RE.test(o.k) || gone.has(o.t)) return;
         const p = byT.get(o.t);
-        byT.set(o.t, { t: o.t, k: o.k, title: String(o.title || (p && p.title) || "").slice(0, 40), at: Number(p ? Math.min(p.at || o.at, o.at || p.at) : o.at) || 0 });
+        byT.set(o.t, { t: o.t, k: o.k, title: String(o.title || (p && p.title) || "").slice(0, 40), at: Number(p ? Math.min(p.at || o.at, o.at || p.at) : o.at) || 0, ed: o.ed || (p && p.ed) || "" });
       });
       const merged = [...byT.values()];
       const added = merged.some(o => !liveTables.some(x => x.t === o.t)) || merged.length !== liveTables.length;
