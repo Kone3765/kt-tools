@@ -3449,6 +3449,7 @@ window.CocLive = (() => {
         onclone: doc => {
           const st = doc.createElement("style");
           st.textContent = "*,*::before,*::after{animation:none!important;transition:none!important}" + (extraCss || "");
+          doc.documentElement.classList.remove("pf-on"); // 떠 있는 칸 자리(오른쪽 여백)는 그림에 안 넣음
           doc.head.appendChild(st);
           doc.querySelectorAll("[data-ci]").forEach(el => {
             const o = ctrls[+el.dataset.ci];
@@ -7649,7 +7650,9 @@ window.CocLive = (() => {
       "html.viewmode .tools-toggle{display:none!important}" +
       ".dock{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:8px}" +
       ".dock[hidden]{display:none}.dock .ptfloat{position:static}" +
-      "html.pf-on .wrap{padding-bottom:200px}" + // 세로로 쌓인 칸에 마지막 내용이 안 가리게
+      // 폰: 세로로 쌓인 칸에 마지막 내용이 안 가리게 / PC: 시트 오른쪽에 떠 있는 칸 자리(160px)를 비움 — 화면이 넓어 원래 여백이 충분하면 그대로(사용자 요청 2026-12-22)
+      "@media (max-width:600px){html.pf-on .wrap{padding-bottom:200px}}" +
+      "@media (min-width:601px){html.pf-on .wrap{padding-right:max(16px,calc(160px - max(0px,(100vw - 1320px) / 2)))}}" +
       ".dock .dk{font:inherit;min-width:44px;height:44px;padding:0 11px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);box-shadow:0 6px 18px rgb(0 0 0 / .16);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap;-webkit-tap-highlight-color:transparent}" +
       ".dock .dk:hover{border-color:var(--accent)}.dock .dk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}" +
       ".dock .dk svg{width:20px;height:20px;fill:currentColor;flex:none}" +
