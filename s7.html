@@ -8331,11 +8331,14 @@ window.CocLive = (() => {
       ".tools-toggle{display:none}.tools-toggle .chev{transition:transform 120ms ease}html.tools-open .tools-toggle .chev{transform:rotate(180deg)}" +
       "@media (max-width:600px){.tools-toggle{display:inline-flex}html:not(.tools-open) #toolbar{display:none}}" +
       "html.viewmode .tools-toggle{display:none!important}" +
-      ".dock{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:40;display:flex;align-items:flex-end;gap:8px}" +
+      ".dock{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:40;display:flex;flex-direction:column;align-items:stretch;gap:8px}" +
       ".dock[hidden]{display:none}.dock .ptfloat{position:static}" +
+      "html.pf-on .wrap{padding-bottom:200px}" + // 세로로 쌓인 칸에 마지막 내용이 안 가리게
       ".dock .dk{font:inherit;min-width:44px;height:44px;padding:0 11px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);box-shadow:0 6px 18px rgb(0 0 0 / .16);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap;-webkit-tap-highlight-color:transparent}" +
       ".dock .dk:hover{border-color:var(--accent)}.dock .dk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}" +
       ".dock .dk svg{width:20px;height:20px;fill:currentColor;flex:none}" +
+      // 떠 있는 칸 배경은 반투명 — 세로로 쌓여 가리는 뒤 글자가 읽히게(흐림 없음, 지원 안 하는 브라우저는 원래 불투명 배경)
+      ".dock .dk,.dock .ptfloat{background:color-mix(in srgb,var(--surface) 55%,transparent)}" +
       ".dock .dk.ok{color:var(--accent)}.dock .dk.wait{color:var(--muted)}.dock .dk.warn{color:var(--neg);border-color:var(--neg)}" +
       ".toc{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(max(16px,env(safe-area-inset-bottom,0px)) + 64px);z-index:41;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0 / .22);padding:6px;display:grid;min-width:190px;max-height:70vh;overflow:auto}" +
       ".toc[hidden]{display:none}.toc button{font:inherit;font-size:14.5px;text-align:left;border:0;background:none;color:var(--ink);padding:8px 12px;min-height:40px;border-radius:7px;cursor:pointer}" +
@@ -8422,6 +8425,10 @@ window.CocLive = (() => {
       });
       return x;
     }));
+    // 세로로 쌓인 칸 맨 위(☰) 바로 위에서 열림
+    const top = b.getBoundingClientRect().top;
+    m.style.bottom = Math.round(innerHeight - top + 8) + "px";
+    m.style.maxHeight = Math.max(160, Math.round(top - 24)) + "px";
     m.hidden = false;
     b.setAttribute("aria-expanded", "true");
     const first = m.querySelector("button");
