@@ -162,6 +162,7 @@ h2 .sub { font-family: var(--font-body); font-size: 12.5px; font-weight: 500; co
 .pimg-actions { display: flex; gap: 6px; margin-top: 6px; }
 .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; align-content: start; }
 .field { display: grid; gap: 3px; min-width: 0; }
+.field:has(> textarea.fi) { grid-template-rows: auto 1fr; } /* 글 칸은 같은 줄 옆 칸이 길어지면 같이 늘어남(이름표는 그대로) */
 .field label { font-size: 12px; color: var(--muted); }
 .field.wide { grid-column: 1 / -1; }
 .field .fi.name { font-family: var(--font-display); font-weight: 700; font-size: 17px; }
@@ -208,7 +209,15 @@ th + th, td + td { border-left: 1px solid var(--line); }
 .dice-edit th, .dice-edit td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
 .dice-edit thead th { font-size: 12px; color: var(--muted); font-weight: 600; }
 .dice-edit .fx { display: flex; align-items: center; gap: 3px; font-family: var(--font-num); font-weight: 600; }
-.dice-edit input { width: 3.4em; font: inherit; font-size: 16px; padding: 3px 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); text-align: center; }
+.dice-edit input { width: 2.8em; font: inherit; font-size: 16px; padding: 3px 2px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); text-align: center; }
+.dice-edit td.act .btn { padding-inline: 8px; }
+#diceDlg { width: min(560px, calc(100vw - 24px)); }
+@media (max-width: 600px) {
+  .dice-edit thead { display: none; }
+  .dice-edit tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .dice-edit th, .dice-edit td { border: 0; padding: 0; }
+  .dice-edit td.fxc { grid-column: 1 / -1; order: 3; }
+}
 .dice-edit tr.chg th { color: var(--accent); }
 .dice-edit .rng { font-family: var(--font-num); font-size: 12.5px; color: var(--muted); }
 .dice-edit .def { font-size: 11.5px; color: var(--muted); display: block; font-weight: 400; }
@@ -898,7 +907,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
   <dialog class="dlg wide" id="diceDlg" aria-labelledby="diceDlgTitle">
     <h2 id="diceDlgTitle">다이스 바꾸기</h2>
     <p id="diceNote">시나리오가 정한 다이스(어린 탐사자 등)로 굴릴 때 써요. 바꾼 수식은 시트·이미지·키퍼 보드에 표시되고 굴림 기록과 검증에도 들어가요.</p>
-    <div class="table-box"><table class="dice-edit"><thead><tr><th scope="col">특성치</th><th scope="col">개수 D 면 + 더하기 × 곱하기</th><th scope="col">범위</th><th scope="col"></th></tr></thead><tbody id="diceRows"></tbody></table></div>
+    <table class="dice-edit"><thead><tr><th scope="col">특성치</th><th scope="col">개수 D 면 + 더하기 × 곱하기</th><th scope="col">범위</th><th scope="col"></th></tr></thead><tbody id="diceRows"></tbody></table>
     <p class="dlg-err" id="diceErr" hidden></p>
     <div class="dlg-actions">
       <button type="button" class="btn" id="diceReset">전부 기본으로</button>
@@ -3332,6 +3341,7 @@ window.CocLive = (() => {
       th.scope = "row";
       th.append(NAME[k], mkSpan("def", "기본 " + fmtF(base)));
       const fx = document.createElement("td");
+      fx.className = "fxc";
       const box = document.createElement("div");
       box.className = "fx";
       const inp = (p, label) => { const x = document.createElement("input"); x.type = "number"; x.inputMode = "numeric"; x.min = DICE_LIM[p][0]; x.max = DICE_LIM[p][1]; x.value = cur[p]; x.dataset.p = p; x.setAttribute("aria-label", NAME[k] + " " + label); return x; };
@@ -3346,12 +3356,13 @@ window.CocLive = (() => {
       const read = () => { const o = {}; box.querySelectorAll("input").forEach(x => { o[x.dataset.p] = Number(x.value); }); return Object.assign({}, base, o); };
       const paint = () => {
         const r = read(), ok = ["n", "s", "add", "mult"].every(p => Number.isInteger(r[p]) && r[p] >= DICE_LIM[p][0] && r[p] <= DICE_LIM[p][1]);
-        rg.textContent = ok ? fmtF(r) + " = " + rng(r) : "–";
+        rg.textContent = ok ? rng(r) : "–";
         tr.classList.toggle("chg", ok && fmtF(r) !== fmtF(base));
       };
       box.addEventListener("input", paint);
       reset.addEventListener("click", () => { box.querySelectorAll("input").forEach(x => { x.value = base[x.dataset.p]; }); paint(); });
       const act = document.createElement("td");
+      act.className = "act";
       act.appendChild(reset);
       tr.append(th, fx, rg, act);
       body.appendChild(tr);
@@ -3467,6 +3478,7 @@ window.CocLive = (() => {
     refresh();
     animateOk = true;
     saveNow();
+    fitAllTa();
   }
   function paintImage() {
     const img = $("pimgImg");
@@ -3478,6 +3490,27 @@ window.CocLive = (() => {
     book.order.push(c.id);
     openChar(c.id);
   }
+
+  // ===== 글 칸 높이 맞춤 =====
+  // 글 칸(textarea)은 내용만큼 세로로 늘어나고, 지우면 다시 줄어듦(2026-12-21 사용자 요청). 가장 작은 높이는 CSS min-height 그대로
+  function fitTa(t) {
+    if (!t || t.tagName !== "TEXTAREA" || !t.classList.contains("fi") || t.id === "fallback" || !t.offsetParent) return; // 숨은 칸은 못 재니 보일 때 다시
+    // 높이 0에서 재야 옆 칸(같은 줄)에 맞춰 늘어난 높이가 아닌 이 칸 글자 높이가 나옴. 그걸 최소 높이로 → 같은 줄 칸끼리는 전처럼 높이가 맞음
+    const y = window.scrollY;
+    t.style.minHeight = "";
+    t.style.height = "0px";
+    const need = t.scrollHeight + (t.offsetHeight - t.clientHeight);
+    t.style.height = "";
+    t.style.minHeight = need + "px";
+    if (window.scrollY !== y) window.scrollTo(0, y); // 줄였다 늘리는 사이 화면이 튀지 않게
+  }
+  function fitAllTa() { document.querySelectorAll("textarea.fi").forEach(fitTa); }
+  document.addEventListener("input", e => fitTa(e.target), true);
+  document.addEventListener("focusin", e => fitTa(e.target), true);
+  let fitTaW = window.innerWidth;
+  window.addEventListener("resize", () => { if (window.innerWidth !== fitTaW) { fitTaW = window.innerWidth; fitAllTa(); } });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitAllTa);
+  new MutationObserver(fitAllTa).observe($("sheet"), { attributes: true, attributeFilter: ["hidden"] });
 
   // ===== 이벤트 =====
   document.querySelectorAll("[data-bind]").forEach(el => {
@@ -4053,6 +4086,7 @@ window.CocLive = (() => {
     return new Promise(res => {
       scAnswer = v => { scAnswer = null; if (d.open) d.close(); res(v); };
       d.showModal();
+      fitAllTa();
       $("scName").focus();
     });
   }
