@@ -72,7 +72,8 @@ h1 { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: c
 .swapn { display: inline-flex; align-items: center; gap: 6px; }
 .swapn[hidden] { display: none; }
 .swaph { flex-basis: 100%; }
-.hrow label.chk { display: inline-flex; align-items: center; gap: 7px; font-size: 14.5px; cursor: pointer; }
+.hrow label.chk { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; font-size: 14.5px; cursor: pointer; }
+.hrow label.chk > .hint { flex-basis: 100%; padding-left: 24px; } /* 설명은 다음 줄로(좁은 화면에서 이름이 한 글자씩 끊기던 것) */
 .hrow input[type=checkbox] { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; }
 .out { border-color: var(--accent); }
 .link { font-family: var(--font-num); font-size: 13px; word-break: break-all; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; user-select: all; }
@@ -155,6 +156,8 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
       <span class="swapn" id="swapNW"><label class="lbl" for="swapN">최대</label> <input class="fi num" id="swapN" type="number" inputmode="numeric" min="0" max="99" placeholder="제한 없음"> <span class="hint">회</span></span>
       <span class="hint swaph" id="swapHint"></span></div>
     <div class="field"><label for="memo">그 밖의 하우스룰·메모 <small>(메시지에만 들어가요 — 링크엔 글자를 못 담아요)</small></label><input class="fi" id="memo" autocomplete="off" placeholder="예: 크툴루 신화 기능 투자 금지"></div>
+    <div class="hrow"><label class="chk"><input type="checkbox" id="obs"> OBS 비표시 켠 채로 만들기 <span class="hint">(시트의 「OBS 비표시」가 체크된 채로 만들어져 코코포리아 말 메모에 [비표시]가 들어가요 — 플레이어가 시트에서 끌 수 있어요)</span></label></div>
+    <div class="hrow" id="pbRow"><label class="chk"><input type="checkbox" id="pbOn"> 플레이어 보드 켜기 <span class="hint">(같은 탁 플레이어끼리 서로의 이미지·능력치·기능·무기·배경·메모를 봐요 — 은닉 탁이면 끄세요. 키퍼 보드에서도 바꿀 수 있어요)</span></label><span class="lst" id="pbSt" role="status" aria-live="polite"></span></div>
     <div class="defbox">
       <div class="hrow"><b class="deft" id="defTitle">6판 기본 설정</b>
         <button type="button" class="btn small" id="defSave">지금 설정을 기본으로 저장</button>
@@ -167,11 +170,9 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
   <section class="card out" aria-labelledby="h-out">
     <h2 id="h-out"><span class="step">4</span>플레이어에게 보낼 것</h2>
     <div class="field"><label for="title">시나리오 이름 <small id="titleNote">(메시지에만 들어가요)</small></label><input class="fi" id="title" autocomplete="off" placeholder="예: 밤새도록 고스트라이트"></div>
-    <div class="hrow"><label class="chk"><input type="checkbox" id="obs"> OBS 비표시 켠 채로 만들기 <span class="hint">(시트의 「OBS 비표시」가 체크된 채로 만들어져 코코포리아 말 메모에 [비표시]가 들어가요 — 플레이어가 시트에서 끌 수 있어요)</span></label></div>
     <div class="livebox" id="liveBox" hidden>
       <div class="hrow"><b class="lt">실시간 키퍼 보드</b><span class="lst" id="liveSt" role="status" aria-live="polite"></span></div>
       <p class="hint">이 링크로 만든 플레이어 시트는 모두 이 탁의 키퍼 보드에 실시간으로 모여요(플레이어가 고치면 바로 바뀜). 세션이 바뀌면 「새 탁 만들기」를 누르세요 — 이전 탁 보드는 그대로 남아요.</p>
-      <div class="hrow"><label class="chk"><input type="checkbox" id="pbOn"> 플레이어 보드 켜기 <span class="hint">(같은 탁 플레이어끼리 서로의 이미지·능력치·기능·무기·배경·메모를 봐요 — 은닉 탁이면 끄세요. 키퍼 보드에서도 바꿀 수 있어요)</span></label><span class="lst" id="pbSt" role="status" aria-live="polite"></span></div>
       <div class="actions">
         <a class="btn primary" id="liveOpen" href="#" target="_blank" rel="noopener">키퍼 보드 열기</a>
         <button type="button" class="btn" id="liveCopy">키퍼 보드 링크 복사</button>
@@ -432,7 +433,9 @@ window.CocLive = (() => {
       // [기능, 합계, 직업, 취미·관심, 성장, 성공 체크]
       skills: rows(o.skills, 120, x => [s(x[0], 40), num(x[1]), num(x[2]) || 0, num(x[3]) || 0, num(x[4]) || 0, x[5] ? 1 : 0]),
       wp: rows(o.wp, 20, x => [s(x[0], 60), s(x[1], 40)]), scen: (Array.isArray(o.scen) ? o.scen : []).slice(-40).map(x => s(x, 60)).filter(Boolean),
-      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]), ih: s(o.ih, 24) };
+      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]), ih: s(o.ih, 24),
+      // 키퍼 ★추천 기능 이름(플레이어 보드 「기능 비교」에 ★, 2026-12-21 사용자 요청)
+      rec: (Array.isArray(o.rec) ? o.rec : []).slice(0, 80).map(x => s(x, 40)).filter(Boolean) };
   }
   // 배경·메모(bg)는 한 칸 한도를 넘을 수 있어 JSON을 잘라서 <id>~1 … ~SHARE_PARTS 에 담고, 한 번에(update) 같이 씀. 안 쓰는 칸은 지움
   const SHARE_PARTS = 9, SHARE_LEN = 11000;
@@ -791,6 +794,7 @@ window.CocLive = (() => {
   function paintLive() {
     const box = $("liveBox");
     box.hidden = !LIVE;
+    $("pbRow").hidden = !LIVE;
     $("hint128").hidden = !!LIVE;
     $("titleNote").textContent = LIVE ? "(메시지·탁 이름에 들어가요)" : "(메시지에만 들어가요)";
     if (!LIVE) return;
@@ -892,7 +896,7 @@ window.CocLive = (() => {
   // ===== 판별 기본 설정(2026-12-21 사용자 요청: 새 시나리오 링크를 저장해 둔 세팅으로 바로) =====
   // 굴리기 방식·하우스룰(특성치 굴림 최대·나이 보정·직업 포인트·능력치 교환)·그 밖의 메모·OBS 비표시만. 시나리오 이름·추천 기능·탁은 안 들어감
   const DEF_KEY = KEY + ":def";
-  const DEF_F = ["mode", "maxRoll", "blocks", "noAge", "jobf", "swapK", "swapN", "memo", "obs"];
+  const DEF_F = ["mode", "maxRoll", "blocks", "noAge", "jobf", "swapK", "swapN", "memo", "obs", "share"]; // share = 「플레이어 보드 켜기」(새 탁에 적용)
   let defs = {};
   try { const d0 = JSON.parse(localStorage.getItem(DEF_KEY) || "null"); if (d0 && typeof d0 === "object") defs = d0; } catch (e) {}
   let defTouched = false; // 페이지를 연 뒤 하우스룰 칸을 직접 고쳤으면, 늦게 도착한 계정 기본값으로 덮지 않음
@@ -908,6 +912,7 @@ window.CocLive = (() => {
     st.swapN = /^\d{1,2}$/.test(String(v.swapN || "")) ? String(v.swapN) : "";
     st.memo = String(v.memo || "").slice(0, 200);
     st.obs = !!v.obs;
+    if ("share" in v) st.share = !!v.share; // 예전에 저장한 기본 설정(share 없음)은 지금 값 그대로
   }
   const defStore = () => { try { localStorage.setItem(DEF_KEY, JSON.stringify(defs)); } catch (e) {} };
   let defAcct = false;
@@ -916,8 +921,8 @@ window.CocLive = (() => {
     $("defTitle").textContent = st.ed + "판 기본 설정";
     $("defLoad").disabled = $("defDel").disabled = !defOf(st.ed);
     $("defNote").textContent = msg || (defOf(st.ed)
-      ? "저장해 둔 기본 설정이 있어요(" + new Date(d.at).toLocaleDateString() + "). 이 페이지를 열거나 " + st.ed + "판을 고르면 굴리기 방식·하우스룰·메모·OBS 비표시가 자동으로 채워져요." + (defAcct ? " 구글 계정에도 저장돼 있어요." : "")
-      : "지금 고른 굴리기 방식·하우스룰·메모·OBS 비표시를 " + st.ed + "판 기본으로 저장해 두면, 다음에 새 시나리오 링크를 만들 때 자동으로 채워져요(6판·7판 따로). " + (!LIVE ? "(이 기기에만 저장돼요.)" : defAcct ? "구글 계정에도 저장돼 다른 기기에서도 써요." : "시트에서 구글로 로그인해 두면 계정에도 저장돼 다른 기기에서도 써요."));
+      ? "저장해 둔 기본 설정이 있어요(" + new Date(d.at).toLocaleDateString() + "). 이 페이지를 열거나 " + st.ed + "판을 고르면 굴리기 방식·하우스룰·메모·OBS 비표시·플레이어 보드 켜기가 자동으로 채워져요(플레이어 보드는 「새 탁 만들기」로 만드는 탁에 적용)." + (defAcct ? " 구글 계정에도 저장돼 있어요." : "")
+      : "지금 고른 굴리기 방식·하우스룰·메모·OBS 비표시·플레이어 보드 켜기를 " + st.ed + "판 기본으로 저장해 두면, 다음에 새 시나리오 링크를 만들 때 자동으로 채워져요(6판·7판 따로). " + (!LIVE ? "(이 기기에만 저장돼요.)" : defAcct ? "구글 계정에도 저장돼 다른 기기에서도 써요." : "시트에서 구글로 로그인해 두면 계정에도 저장돼 다른 기기에서도 써요."));
   }
   // 계정(ut/<uid> 안 house)과 합침: 판마다 at이 늦은 쪽(지운 것도 at으로 남김)
   async function defSync(push) {
