@@ -470,11 +470,17 @@ window.CocLive = (() => {
       const { D, db } = authNow;
       if (!bkDead.has(c.id)) { const v = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/x"))).val()) || 0; if (!bkDead.has(c.id)) bkDead.set(c.id, v); }
       if (bkDead.get(c.id) && bkDead.get(c.id) >= (Number(c.updatedAt) || 0)) return false;
+      // 계정 쪽이 더 새로우면(다른 기기에서 고침) 이 기기의 옛 내용으로 안 덮어씀 — 시트 페이지가 받아 옴(2026-12-21: 폰의 옛 사본이 PC의 최신 백업을 덮던 것)
+      const lu = Number(c.updatedAt) || 0;
+      const ru = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/u"))).val()) || 0;
+      if (ru > lu) { bk.delete(c.id); return "stale"; }
+      if (ru && ru === lu) { markSynced(c.id, lu); return false; } // 같은 수정 시각 = 이미 같은 내용(받아 온 직후 등) — 이미지까지 다시 안 올림
       const upd = {};
-      upd["u/" + u.uid + "/" + c.id] = { d, u: Number(c.updatedAt) || 0, at: D.serverTimestamp(), app };
+      upd["u/" + u.uid + "/" + c.id] = { d, u: lu, at: D.serverTimestamp(), app };
       if (prev.img !== img) upd["ui/" + u.uid + "/" + c.id] = img || null;
       await D.update(D.ref(db), upd);
       bkDead.set(c.id, 0);
+      markSynced(c.id, lu);
       return true;
     } catch (e) { bk.delete(c.id); throw e; }
   }
@@ -493,6 +499,33 @@ window.CocLive = (() => {
       if (o && o.c && typeof o.c === "object") out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: o.app || v.app || "", c: o.c });
     });
     return out;
+  }
+  // 이 기기와 계정이 마지막으로 같았던 수정 시각(계정·캐릭터별, 이 브라우저 localStorage). 둘 다 고쳤는지(충돌) 가릴 때 씀
+  const SYNC_KEY = "coc-acct-sync-v1";
+  const syncRead = () => { try { const x = JSON.parse(localStorage.getItem(SYNC_KEY) || "{}"); return x && typeof x === "object" ? x : {}; } catch (e) { return {}; } };
+  function syncedU(cid) { const u = googleUser(); return u ? Number(syncRead()[u.uid + "/" + cid]) || 0 : 0; }
+  function markSynced(cid, at) {
+    const u = googleUser();
+    if (!u || !cid) return;
+    const x = syncRead();
+    x[u.uid + "/" + cid] = Number(at) || 0;
+    try { localStorage.setItem(SYNC_KEY, JSON.stringify(x)); } catch (e) {}
+  }
+  // 계정 백업 한 장을 지켜봄(지금 보고 있는 시트 — 다른 기기에서 고치면 바로 받으려고). cb({cid, u, app, c}), 없거나 지운 건 cb(null)
+  function watchBackup(app, cid, cb) {
+    let off = null, dead = false;
+    loadAuth().then(() => {
+      const u = googleUser();
+      if (dead || !u) return;
+      const { D, db } = authNow;
+      off = D.onValue(D.ref(db, "u/" + u.uid + "/" + cid), snap => {
+        const v = snap.val() || {};
+        let o = null;
+        try { o = JSON.parse(v.d); } catch (e) {}
+        cb(!v.x && o && o.c && typeof o.c === "object" && (o.app || v.app) === app ? { cid, u: Number(v.u) || 0, at: Number(v.at) || 0, app, c: o.c } : null);
+      }, () => {});
+    }, () => {});
+    return () => { dead = true; if (off) off(); };
   }
   async function backupImg(cid) {
     const u = googleUser();
@@ -537,7 +570,7 @@ window.CocLive = (() => {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
   return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
-    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
+    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, watchBackup };
 })();
 </script>
 <script>
@@ -575,7 +608,12 @@ window.CocLive = (() => {
       const s = SRC.find(x => x.app === r.app);
       if (!s) return;
       inAcct.add(s.ed + ":" + r.cid);
-      if (here.has(s.ed + ":" + r.cid)) return;
+      if (here.has(s.ed + ":" + r.cid)) {
+        // 다른 기기에서 더 나중에 고친 게 계정에 있으면 그 내용으로 보여 줌(누르면 시트가 받아 옴, 2026-12-21)
+        const i = out.findIndex(x => x.s === s && x.id === r.cid);
+        if (i >= 0 && r.u > out[i].at) { const y = item(s, r.cid, Object.assign({}, r.c, { updatedAt: r.u })); y.img = out[i].img; y.newer = true; out[i] = y; }
+        return;
+      }
       const x = item(s, r.cid, Object.assign({}, r.c, { updatedAt: r.at || r.u }));
       x.remote = true;
       out.push(x);
@@ -609,13 +647,14 @@ window.CocLive = (() => {
     top.append(Object.assign(document.createElement("span"), { className: "name", textContent: x.name || "이름 없음" }), Object.assign(document.createElement("span"), { className: "ed e" + x.s.ed, textContent: x.s.ed + "판" }));
     if (x.cloud) top.appendChild(Object.assign(document.createElement("span"), { className: "cloud", textContent: "☁", title: "계정에 백업됨" }));
     if (x.remote) top.appendChild(Object.assign(document.createElement("span"), { className: "rbadge", textContent: "☁ 계정에만 있음" }));
+    if (x.newer) top.appendChild(Object.assign(document.createElement("span"), { className: "rbadge", textContent: "☁ 다른 기기에서 고침", title: "다른 기기에서 더 나중에 고친 내용이 계정에 있어요 — 열면 받아 와요" }));
     const meta = [x.job || "직업 미정", x.age ? (/^\d+$/.test(x.age) ? x.age + "세" : x.age) : ""].filter(Boolean).join(" · ");
     const sc = document.createElement("div");
     sc.className = "scen";
     if (x.scen.length) x.scen.forEach(t => sc.appendChild(Object.assign(document.createElement("span"), { textContent: t, title: t })));
     else sc.appendChild(Object.assign(document.createElement("span"), { className: "none", textContent: "다녀온 시나리오 없음" }));
     info.append(top, Object.assign(document.createElement("div"), { className: "meta", textContent: meta }), sc);
-    a.setAttribute("aria-label", (x.name || "이름 없음") + " · " + x.s.ed + "판 · " + meta + (x.remote ? " · 계정에만 있음(누르면 이 기기로 불러와요)" : "") + (x.scen.length ? " · 다녀온 시나리오 " + x.scen.join(", ") : ""));
+    a.setAttribute("aria-label", (x.name || "이름 없음") + " · " + x.s.ed + "판 · " + meta + (x.remote ? " · 계정에만 있음(누르면 이 기기로 불러와요)" : "") + (x.newer ? " · 다른 기기에서 고친 내용이 있음(열면 받아 와요)" : "") + (x.scen.length ? " · 다녀온 시나리오 " + x.scen.join(", ") : ""));
     a.append(picOf(x), info);
     const del = Object.assign(document.createElement("button"), { type: "button", className: "del", textContent: "×" });
     del.setAttribute("aria-label", (x.name || "이름 없음") + (x.remote ? " 계정 백업 삭제" : " 삭제"));

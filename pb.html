@@ -493,11 +493,17 @@ window.CocLive = (() => {
       const { D, db } = authNow;
       if (!bkDead.has(c.id)) { const v = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/x"))).val()) || 0; if (!bkDead.has(c.id)) bkDead.set(c.id, v); }
       if (bkDead.get(c.id) && bkDead.get(c.id) >= (Number(c.updatedAt) || 0)) return false;
+      // 계정 쪽이 더 새로우면(다른 기기에서 고침) 이 기기의 옛 내용으로 안 덮어씀 — 시트 페이지가 받아 옴(2026-12-21: 폰의 옛 사본이 PC의 최신 백업을 덮던 것)
+      const lu = Number(c.updatedAt) || 0;
+      const ru = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/u"))).val()) || 0;
+      if (ru > lu) { bk.delete(c.id); return "stale"; }
+      if (ru && ru === lu) { markSynced(c.id, lu); return false; } // 같은 수정 시각 = 이미 같은 내용(받아 온 직후 등) — 이미지까지 다시 안 올림
       const upd = {};
-      upd["u/" + u.uid + "/" + c.id] = { d, u: Number(c.updatedAt) || 0, at: D.serverTimestamp(), app };
+      upd["u/" + u.uid + "/" + c.id] = { d, u: lu, at: D.serverTimestamp(), app };
       if (prev.img !== img) upd["ui/" + u.uid + "/" + c.id] = img || null;
       await D.update(D.ref(db), upd);
       bkDead.set(c.id, 0);
+      markSynced(c.id, lu);
       return true;
     } catch (e) { bk.delete(c.id); throw e; }
   }
@@ -516,6 +522,33 @@ window.CocLive = (() => {
       if (o && o.c && typeof o.c === "object") out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: o.app || v.app || "", c: o.c });
     });
     return out;
+  }
+  // 이 기기와 계정이 마지막으로 같았던 수정 시각(계정·캐릭터별, 이 브라우저 localStorage). 둘 다 고쳤는지(충돌) 가릴 때 씀
+  const SYNC_KEY = "coc-acct-sync-v1";
+  const syncRead = () => { try { const x = JSON.parse(localStorage.getItem(SYNC_KEY) || "{}"); return x && typeof x === "object" ? x : {}; } catch (e) { return {}; } };
+  function syncedU(cid) { const u = googleUser(); return u ? Number(syncRead()[u.uid + "/" + cid]) || 0 : 0; }
+  function markSynced(cid, at) {
+    const u = googleUser();
+    if (!u || !cid) return;
+    const x = syncRead();
+    x[u.uid + "/" + cid] = Number(at) || 0;
+    try { localStorage.setItem(SYNC_KEY, JSON.stringify(x)); } catch (e) {}
+  }
+  // 계정 백업 한 장을 지켜봄(지금 보고 있는 시트 — 다른 기기에서 고치면 바로 받으려고). cb({cid, u, app, c}), 없거나 지운 건 cb(null)
+  function watchBackup(app, cid, cb) {
+    let off = null, dead = false;
+    loadAuth().then(() => {
+      const u = googleUser();
+      if (dead || !u) return;
+      const { D, db } = authNow;
+      off = D.onValue(D.ref(db, "u/" + u.uid + "/" + cid), snap => {
+        const v = snap.val() || {};
+        let o = null;
+        try { o = JSON.parse(v.d); } catch (e) {}
+        cb(!v.x && o && o.c && typeof o.c === "object" && (o.app || v.app) === app ? { cid, u: Number(v.u) || 0, at: Number(v.at) || 0, app, c: o.c } : null);
+      }, () => {});
+    }, () => {});
+    return () => { dead = true; if (off) off(); };
   }
   async function backupImg(cid) {
     const u = googleUser();
@@ -560,7 +593,7 @@ window.CocLive = (() => {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
   return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
-    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
+    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, watchBackup };
 })();
 </script>
 <script>

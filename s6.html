@@ -1230,11 +1230,17 @@ window.CocLive = (() => {
       const { D, db } = authNow;
       if (!bkDead.has(c.id)) { const v = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/x"))).val()) || 0; if (!bkDead.has(c.id)) bkDead.set(c.id, v); }
       if (bkDead.get(c.id) && bkDead.get(c.id) >= (Number(c.updatedAt) || 0)) return false;
+      // 계정 쪽이 더 새로우면(다른 기기에서 고침) 이 기기의 옛 내용으로 안 덮어씀 — 시트 페이지가 받아 옴(2026-12-21: 폰의 옛 사본이 PC의 최신 백업을 덮던 것)
+      const lu = Number(c.updatedAt) || 0;
+      const ru = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/u"))).val()) || 0;
+      if (ru > lu) { bk.delete(c.id); return "stale"; }
+      if (ru && ru === lu) { markSynced(c.id, lu); return false; } // 같은 수정 시각 = 이미 같은 내용(받아 온 직후 등) — 이미지까지 다시 안 올림
       const upd = {};
-      upd["u/" + u.uid + "/" + c.id] = { d, u: Number(c.updatedAt) || 0, at: D.serverTimestamp(), app };
+      upd["u/" + u.uid + "/" + c.id] = { d, u: lu, at: D.serverTimestamp(), app };
       if (prev.img !== img) upd["ui/" + u.uid + "/" + c.id] = img || null;
       await D.update(D.ref(db), upd);
       bkDead.set(c.id, 0);
+      markSynced(c.id, lu);
       return true;
     } catch (e) { bk.delete(c.id); throw e; }
   }
@@ -1253,6 +1259,33 @@ window.CocLive = (() => {
       if (o && o.c && typeof o.c === "object") out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: o.app || v.app || "", c: o.c });
     });
     return out;
+  }
+  // 이 기기와 계정이 마지막으로 같았던 수정 시각(계정·캐릭터별, 이 브라우저 localStorage). 둘 다 고쳤는지(충돌) 가릴 때 씀
+  const SYNC_KEY = "coc-acct-sync-v1";
+  const syncRead = () => { try { const x = JSON.parse(localStorage.getItem(SYNC_KEY) || "{}"); return x && typeof x === "object" ? x : {}; } catch (e) { return {}; } };
+  function syncedU(cid) { const u = googleUser(); return u ? Number(syncRead()[u.uid + "/" + cid]) || 0 : 0; }
+  function markSynced(cid, at) {
+    const u = googleUser();
+    if (!u || !cid) return;
+    const x = syncRead();
+    x[u.uid + "/" + cid] = Number(at) || 0;
+    try { localStorage.setItem(SYNC_KEY, JSON.stringify(x)); } catch (e) {}
+  }
+  // 계정 백업 한 장을 지켜봄(지금 보고 있는 시트 — 다른 기기에서 고치면 바로 받으려고). cb({cid, u, app, c}), 없거나 지운 건 cb(null)
+  function watchBackup(app, cid, cb) {
+    let off = null, dead = false;
+    loadAuth().then(() => {
+      const u = googleUser();
+      if (dead || !u) return;
+      const { D, db } = authNow;
+      off = D.onValue(D.ref(db, "u/" + u.uid + "/" + cid), snap => {
+        const v = snap.val() || {};
+        let o = null;
+        try { o = JSON.parse(v.d); } catch (e) {}
+        cb(!v.x && o && o.c && typeof o.c === "object" && (o.app || v.app) === app ? { cid, u: Number(v.u) || 0, at: Number(v.at) || 0, app, c: o.c } : null);
+      }, () => {});
+    }, () => {});
+    return () => { dead = true; if (off) off(); };
   }
   async function backupImg(cid) {
     const u = googleUser();
@@ -1297,7 +1330,7 @@ window.CocLive = (() => {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
   return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
-    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
+    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, watchBackup };
 })();
 </script>
 <script>
@@ -3507,7 +3540,9 @@ window.CocLive = (() => {
     const auto = $("scAuto");
     auto.replaceChildren(Object.assign(document.createElement("b"), { textContent: init.title && !init.pending ? "이 기록에 정리된 변경" : "지난 저장 이후 바뀐 것 (자동)" }));
     if (init.pending) auto.appendChild(Object.assign(document.createElement("div"), { className: "sc-pend", textContent: "코코포리아 로그를 올린 「" + init.title + "」 기록에 그대로 더해요. 다른 시나리오면 이름을 바꿔 주세요." }));
-    if (changes.length) changes.forEach(ch => auto.appendChild(Object.assign(document.createElement("div"), { textContent: ch.k + ": " + ch.v.join(" · ") })));
+    // 지난 기록 고치기: 성장·보상 줄은 수치 칸으로(sheet_live.js scenGrowEditor)
+    if (scenGrowEditor(init, auto)) {}
+    else if (changes.length) changes.forEach(ch => auto.appendChild(Object.assign(document.createElement("div"), { textContent: ch.k + ": " + ch.v.join(" · ") })));
     else auto.appendChild(Object.assign(document.createElement("div"), { textContent: "시트에서 바뀐 게 없어요 (성장·새 기능·SAN·소지품·무기·광기 기준)." }));
     return new Promise(res => {
       scAnswer = v => { scAnswer = null; if (d.open) d.close(); res(v); };
@@ -3555,11 +3590,13 @@ window.CocLive = (() => {
     if (busy) return;
     const r = await openScenDlg("시나리오 기록 고치기", sc.changes || [], sc);
     if (!r) return;
+    const fixed = scenGrowApply(sc); // 성장·보상 수치를 고쳤으면 성장 칸·뒤 기록·비교 기준까지
     sc.title = r.title;
     sc.notes = r.notes;
     saveNow();
     paintScen();
-    setStatus("「" + r.title + "」 기록을 고쳤어요.");
+    if (fixed.length) { buildSkills(); refresh(); }
+    setStatus("「" + r.title + "」 기록을 고쳤어요." + (fixed.length ? " " + fixed.join(", ") + " — 성장 칸에도 반영했어요." : ""));
   }
   async function deleteScen(sc) {
     if (busy) return;
@@ -4567,6 +4604,7 @@ window.CocLive = (() => {
   }
   function liveAfterSave() {
     if (!LIVE || viewMode || !liveMap) return;
+    liveWatchCur(); // 보고 있는 시트가 바뀌었으면 계정 백업 지켜보기도 옮김(구글 로그인 때만)
     if (liveAcct && liveAcct.google) { liveTouch(); clearTimeout(liveBackupTimer); liveBackupTimer = setTimeout(liveBackupAll, 1500); }
     if (!Object.keys(liveMap).some(liveOf)) return;
     liveTouch();
@@ -5649,6 +5687,133 @@ window.CocLive = (() => {
       $("svSan").select();
     });
   }
+  // ---- 지난 시나리오 기록의 성장·보상 수치 고치기(2026-12-21 사용자: 성장을 잘못 적었을 때, 지난 시나리오 것도) ----
+  // 「고치기」 창의 성장·보상 줄마다 오른 만큼을 고치면: 그 기능 성장 칸 ± 차이, 이 기록 줄 「관찰력 +7 (38→45)」,
+  // 뒤 기록의 같은 기능 줄 숫자와 비교 기준(뒤 기록 before·지금 snap)도 차이만큼 옮김 → 다음 「변경 저장」에 또 잡히지 않음. 0이면 그 줄을 지움.
+  // 빠뜨린 성장은 「＋ 빠뜨린 성장」으로 이 기록에 더함
+  const SC_LINE_RE = /^(.*) ([+−-])(\d+)(?: \((–|-?\d+)→(–|-?\d+)\))?$/;
+  function scLineParse(t) {
+    const m = String(t).match(SC_LINE_RE);
+    if (!m) return null;
+    const num = v => (v == null || v === "–" ? null : Number(v));
+    return { label: m[1], n: (m[2] === "+" ? 1 : -1) * Number(m[3]), a: num(m[4]), b: num(m[5]) };
+  }
+  const scLineText = p => p.label + " " + signed(p.n) + (p.a != null || p.b != null ? " (" + (p.a == null ? "–" : p.a) + "→" + (p.b == null ? "–" : p.b) + ")" : "");
+  const scGrowOf = key => (key.startsWith("x:") ? (C.extra.find(y => "x:" + y.id === key) || {}).grow || 0 : peekSkill(key).grow || 0);
+  function scGrowSet(key, v) {
+    if (key.startsWith("x:")) { const x = C.extra.find(y => "x:" + y.id === key); if (x) x.grow = v; }
+    else skillState(key).grow = v;
+  }
+  const scClamp = (t, lo) => { const v = Math.trunc(Number(String(t).trim())) || 0; return Math.max(lo || 0, Math.min(99, v)); };
+  function scGeStyle() {
+    if ($("scGeCss")) return;
+    const st = document.createElement("style");
+    st.id = "scGeCss";
+    st.textContent = ".sc-ge{display:grid;gap:5px;margin-top:6px;padding-top:7px;border-top:1px dashed var(--line)}.sc-ge-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px}.sc-ge-k{font-size:12px;color:var(--muted);min-width:2.6em}.sc-ge input{width:3.4em;padding:2px 4px;font:inherit;font-family:var(--font-num);text-align:center;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}.sc-ge select{max-width:14em;font:inherit;padding:2px 4px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}.sc-ge-ab{font-size:12.5px;color:var(--muted);font-family:var(--font-num)}.sc-ge-note{font-size:12px;color:var(--muted)}";
+    document.head.appendChild(st);
+  }
+  // 「고치기」 창의 「이 기록에 정리된 변경」 칸: 성장·보상 줄은 수치 칸으로. 그렸으면 true(그 밖의 줄도 여기서 그림)
+  function scenGrowEditor(sc, auto) {
+    auto._ge = null;
+    if (viewMode || !C || !C.locked || !sc || sc.pending || !C.scen.includes(sc)) return false;
+    scGeStyle();
+    const ents = allSkillEntries();
+    const keyOf = label => { const e = ents.find(x => norm(x.label) === norm(label)); return e ? e.key : null; };
+    const line = t => auto.appendChild(Object.assign(document.createElement("div"), { textContent: t }));
+    const rows = [], ge = document.createElement("div");
+    ge.className = "sc-ge";
+    (sc.changes || []).forEach((ch, ci) => {
+      if (ch.k !== "성장" && ch.k !== "보상") { line(ch.k + ": " + (ch.v || []).join(" · ")); return; }
+      (ch.v || []).forEach((t, vi) => {
+        const p = scLineParse(t), key = p && keyOf(p.label);
+        if (!p || !key || p.n < 0) { line(ch.k + ": " + t); return; }
+        const row = document.createElement("label");
+        row.className = "sc-ge-row";
+        const lo = Math.max(0, p.n - scGrowOf(key)); // 성장 칸이 0 밑으로 안 가게
+        const inp = Object.assign(document.createElement("input"), { type: "number", min: String(lo), max: "99", value: String(p.n), autocomplete: "off" });
+        inp.inputMode = "numeric";
+        inp.setAttribute("aria-label", ch.k + " " + p.label + " 오른 만큼");
+        const ab = mkSpan("sc-ge-ab", "");
+        const show = () => { const v = scClamp(inp.value, lo); ab.textContent = p.a != null && p.b != null ? "(" + p.a + "→" + (p.b + v - p.n) + ")" + (v === 0 ? " · 이 줄 지움" : "") : v === 0 ? "이 줄 지움" : ""; };
+        inp.addEventListener("input", show);
+        inp.addEventListener("change", () => { inp.value = String(scClamp(inp.value, lo)); show(); });
+        show();
+        row.append(mkSpan("sc-ge-k", ch.k), p.label + " +", inp, ab);
+        ge.appendChild(row);
+        rows.push({ ci, vi, p, key, lo, inp });
+      });
+    });
+    if (!(sc.changes || []).length && !rows.length) line("바뀐 것 없음");
+    // 빠뜨린 성장 더하기
+    const addRow = document.createElement("div");
+    addRow.className = "sc-ge-row";
+    const sel = document.createElement("select");
+    sel.setAttribute("aria-label", "빠뜨린 성장 기능");
+    sel.appendChild(new Option("기능 고르기", ""));
+    ents.filter(e => e.total != null).forEach(e => sel.appendChild(new Option(e.label + " " + e.total, e.key)));
+    const addIn = Object.assign(document.createElement("input"), { type: "number", min: "0", max: "99", placeholder: "0", autocomplete: "off" });
+    addIn.inputMode = "numeric";
+    addIn.setAttribute("aria-label", "빠뜨린 성장 오른 만큼");
+    addRow.append(mkSpan("sc-ge-k", "＋"), "빠뜨린 성장", sel, "+", addIn);
+    ge.appendChild(addRow);
+    ge.insertBefore(mkSpan("sc-ge-note", "오른 수치를 잘못 적었으면 여기서 고쳐요. 그 기능의 성장 칸과 뒤 기록 숫자도 같이 맞춰져요(0이면 그 줄을 지워요)."), ge.firstChild);
+    auto.appendChild(ge);
+    auto._ge = { sc, rows, sel, addIn };
+    return true;
+  }
+  // 「고치기」 저장 때: 고친 것 목록(상태 줄용) — 없으면 []
+  function scenGrowApply(sc) {
+    const box = $("scAuto"), ge = box && box._ge;
+    if (box) box._ge = null;
+    if (!ge || ge.sc !== sc || !C || !C.scen.includes(sc)) return [];
+    const idx = C.scen.indexOf(sc), later = C.scen.slice(idx + 1);
+    // 같은 객체를 두 번 옮기지 않게(로그로 만든 기록의 before는 그때의 snap과 같은 객체일 수 있음)
+    const snaps = new Set([C.snap].concat(later.map(x => x.before)).filter(o => o && o.sk));
+    const endSnap = later.length && later[0].before && later[0].before.sk ? later[0].before : C.snap; // 이 기록이 끝났을 때의 기준
+    const mx0 = derived().sanmax, mxEnd = endSnap ? endSnap.sanmax : undefined, out = [];
+    const shift = (key, label, d) => {
+      scGrowSet(key, Math.max(0, scGrowOf(key) + d));
+      snaps.forEach(o => { if (o.sk[key] && o.sk[key].total != null) o.sk[key].total += d; });
+      later.forEach(x => (x.changes || []).forEach(ch => {
+        if (ch.k !== "성장" && ch.k !== "보상") return;
+        ch.v = ch.v.map(t => { const p = scLineParse(t); if (!p || norm(p.label) !== norm(label)) return t; if (p.a != null) p.a += d; if (p.b != null) p.b += d; return scLineText(p); });
+      }));
+    };
+    ge.rows.forEach(r => {
+      const v = scClamp(r.inp.value, r.lo);
+      if (v === r.p.n) return;
+      const d = v - r.p.n;
+      shift(r.key, r.p.label, d);
+      sc.changes[r.ci].v[r.vi] = v ? scLineText(Object.assign({}, r.p, { n: v, b: r.p.b == null ? null : r.p.b + d })) : null;
+      out.push(r.p.label + " " + signed(r.p.n) + "→" + (v ? signed(v) : "0"));
+    });
+    const addKey = ge.sel.value, addN = scClamp(ge.addIn.value);
+    if (addKey && addN > 0) {
+      const e = allSkillEntries().find(x => x.key === addKey);
+      if (e) {
+        const a = endSnap && endSnap.sk && endSnap.sk[addKey] ? endSnap.sk[addKey].total : null;
+        shift(addKey, e.label, addN);
+        let g = sc.changes.find(ch => ch.k === "성장");
+        if (!g) { g = { k: "성장", v: [] }; sc.changes.unshift(g); }
+        g.v.push(scLineText({ label: e.label, n: addN, a, b: a == null ? null : a + addN }));
+        out.push(e.label + " +" + addN + " 더함");
+      }
+    }
+    sc.changes.forEach(ch => { ch.v = (ch.v || []).filter(t => t != null); });
+    sc.changes = sc.changes.filter(ch => ch.v.length);
+    // 크툴루 신화가 바뀌어 SAN 최대가 달라졌으면: 이 기록의 「SAN 최대」 줄과 비교 기준도 맞춤
+    const mx1 = derived().sanmax;
+    if (out.length && mx0 != null && mx1 != null && mx1 !== mx0) {
+      const d = mx1 - mx0;
+      snaps.forEach(o => { if (Number.isFinite(o.sanmax)) o.sanmax += d; });
+      const g = sc.changes.find(ch => ch.k === "SAN 최대");
+      const m = g && String(g.v[0]).match(/^(–|\d+) → (\d+)$/);
+      if (m) { const y = Number(m[2]) + d; if (m[1] !== "–" && Number(m[1]) === y) sc.changes = sc.changes.filter(ch => ch !== g); else g.v = [m[1] + " → " + y]; }
+      else if (Number.isFinite(mxEnd)) sc.changes.push({ k: "SAN 최대", v: [mxEnd + " → " + (mxEnd + d)] });
+    }
+    if (out.length) sc.upd = Date.now();
+    return out;
+  }
   // 같은 시나리오를 두 번 기록했을 때 앞 기록에 합침(성장 체크는 겹치는 걸 한 번만 — 같은 시나리오로 두 번 성장하지 않게)
   async function scenMergeInto(prev, sc) {
     if (busy || !C || !C.scen.includes(prev) || !C.scen.includes(sc)) return;
@@ -5871,6 +6036,7 @@ window.CocLive = (() => {
     if (!LIVE || !liveAcct || !liveAcct.google || viewMode) return;
     Promise.all(book.order.map(id => (book.chars[id] && !bookIsBlank(id) && !liveFresh(id) ? LIVE.backupChar(SHARE_APP, book.chars[id]) : false))).then(r => {
       liveBackupErr = "";
+      if (r.includes("stale")) livePullCheck(); // 다른 기기에서 고친 게 계정에 있음 → 받아 옴
       if (r.some(Boolean) || !liveBackupAt) liveBackupAt = Date.now();
       if ($("acDlg") && $("acDlg").open) paintAcctDlg();
     }, e => { liveBackupErr = LIVE.why(e); if ($("acDlg") && $("acDlg").open) paintAcctDlg(); });
@@ -5973,8 +6139,11 @@ window.CocLive = (() => {
     try { img = await LIVE.backupImg(x.cid); } catch (e) {}
     const c = normalize(Object.assign({}, x.c, { id: x.cid }));
     c.prof.img = img || "";
+    if (x.u) c.updatedAt = x.u;
     if (!overwrite) bookDropBlank();
     book.chars[c.id] = c;
+    liveSeen[c.id] = liveSnap(c);
+    if (x.u) LIVE.markSynced(c.id, x.u);
     if (!book.order.includes(c.id)) book.order.push(c.id);
     if (boardOpen) setBoard(false);
     openChar(c.id);
@@ -5986,6 +6155,143 @@ window.CocLive = (() => {
     if (!(await askConfirm("「" + name + "」 백업을 계정에서 지울까요?", "계정 백업만 지워요(되돌릴 수 없어요). 이 기기에 있는 시트면 그대로 남고, 다음에 고칠 때 다시 백업돼요.", "지우기", true))) { openAcctDlg(); return; }
     LIVE.dropBackup(x.cid).then(() => { setStatus("「" + name + "」 백업을 계정에서 지웠어요."); openAcctDlg(); }, e => setStatus("지우지 못했어요 — " + LIVE.why(e), true));
   }
+
+  // ---- 다른 기기에서 고친 시트 받아 오기(구글 로그인, 2026-12-21 사용자 「같은 구글 계정으로 폰에서 보면 제일 최신으로 나오는 거 맞아?」) ----
+  // 기기마다 자기 저장소에 사본이 있고 계정은 백업 자리라, 전엔 이미 있는 시트는 「☁ → 계정 것으로 바꾸기」를 눌러야 바뀌었고
+  // 옛 사본을 연 기기가 계정의 최신 백업을 덮기도 했음 → 이제 계정 쪽이 더 새로우면 자동으로 받음. 이 기기도 그 사이 따로 고쳤으면(또는 처음 맞추면) 물어봄.
+  // 언제: 로그인 확인될 때·백업하다 계정 쪽이 더 새로운 걸 봤을 때·탭으로 돌아올 때, 보고 있는 시트는 실시간(watchBackup)
+  var livePullAsked = {}, livePullTimer = null, liveWatchCid = "", liveWatchOff = null;
+  const livePullOk = () => !!(LIVE && liveAcct && liveAcct.google && !viewMode && !liveSync);
+  const livePullCanon = c => liveCanon(Object.assign({}, c, { prof: Object.assign({}, c.prof, { img: "" }) }));
+  // 계정 것 x가 이 기기 것보다 새로우면: "same"(내용은 같음) / "safe"(이 기기는 마지막으로 맞춘 뒤 안 고침) / "both"(둘 다 고침·처음 맞춤) / ""(받을 것 없음)
+  function livePullKind(x) {
+    const here = book.chars[x.cid];
+    if (!here || bookIsBlank(x.cid)) return "";
+    const lu = Number(here.updatedAt) || 0;
+    if (!(x.u > lu)) return "";
+    if (livePullCanon(here) === livePullCanon(Object.assign({}, x.c, { id: x.cid }))) return "same";
+    const base = LIVE.syncedU(x.cid);
+    return base && lu <= base ? "safe" : "both";
+  }
+  function liveSyncSame(x) {
+    const here = book.chars[x.cid];
+    if (!here) return;
+    here.updatedAt = x.u;
+    liveSeen[x.cid] = liveSnap(here);
+    LIVE.markSynced(x.cid, x.u);
+    bookStore();
+  }
+  async function livePullApply(x) {
+    let img = null;
+    try { img = await LIVE.backupImg(x.cid); } catch (e) {}
+    const here = book.chars[x.cid];
+    if (!here || !livePullOk()) return false;
+    const c = normalize(Object.assign({}, x.c, { id: x.cid }));
+    c.prof.img = img == null ? (here.prof && here.prof.img) || "" : img;
+    c.updatedAt = x.u;
+    book.chars[x.cid] = c;
+    liveSeen[x.cid] = liveSnap(c);
+    LIVE.markSynced(x.cid, x.u);
+    if (C && C.id === x.cid) {
+      const y = window.scrollY;
+      openChar(x.cid);
+      if (boardOpen) { $("sheet").hidden = true; document.documentElement.setAttribute("data-mode", "each"); paintBoard(); }
+      window.scrollTo(0, y);
+    } else {
+      saveNow();
+      paintCharList();
+      if (boardOpen) paintBoard();
+    }
+    return true;
+  }
+  const livePullName = c => (c && c.prof && c.prof.name) || "이름 없음";
+  function livePullCheck(soon) {
+    if (!livePullOk()) return;
+    clearTimeout(livePullTimer);
+    livePullTimer = setTimeout(() => {
+      LIVE.listBackups().then(list => {
+        const got = [];
+        const jobs = list.filter(x => x.app === SHARE_APP).map(x => {
+          const k = livePullKind(x);
+          if (k === "same") liveSyncSame(x);
+          else if (k === "safe") return livePullApply(x).then(ok => { if (ok) got.push(livePullName(x.c)); });
+          else if (k === "both" && C && C.id === x.cid) livePullAsk(x); // 다른 시트는 열 때 물어봄(지켜보기가 바로 알려 줌)
+          return null;
+        }).filter(Boolean);
+        Promise.all(jobs).then(() => { if (got.length) setStatus("다른 기기에서 고친 " + got.map(n => "「" + n + "」").join(" ") + " 시트를 받아 왔어요."); });
+      }, () => {});
+    }, soon ? 0 : 400);
+  }
+  function liveWatchCur() {
+    const cid = livePullOk() && C && book.chars[C.id] ? C.id : "";
+    if (cid === liveWatchCid) return;
+    if (liveWatchOff) liveWatchOff();
+    liveWatchOff = null;
+    liveWatchCid = cid;
+    if (!cid) return;
+    liveWatchOff = LIVE.watchBackup(SHARE_APP, cid, x => {
+      if (!x || liveWatchCid !== cid) return;
+      const k = livePullKind(x);
+      if (k === "same") liveSyncSame(x);
+      else if (k === "safe") livePullApply(x).then(ok => { if (ok) setStatus("다른 기기에서 고친 내용을 받아 왔어요 (" + fmtTime(x.u) + ")."); });
+      else if (k === "both") livePullAsk(x);
+    });
+  }
+  // 둘 다 고쳤을 때: 어느 쪽을 쓸지(나중에 = 그대로 두고 다음에 다시 물음. 그동안 이 기기 것은 계정에 안 올라감)
+  async function livePullAsk(x) {
+    if (livePullAsked[x.cid] === x.u) return;
+    if (busy || document.querySelector("dialog[open]")) { setTimeout(() => livePullAsk(x), 1500); return; }
+    if (livePullKind(x) !== "both" || !C || C.id !== x.cid) return;
+    livePullAsked[x.cid] = x.u;
+    const v = await livePullDlg(x);
+    if (livePullKind(x) !== "both") return;
+    if (v === "acct") { if (await livePullApply(x)) setStatus("「" + livePullName(x.c) + "」을(를) 계정 것(다른 기기에서 고친 것)으로 바꿨어요."); }
+    else if (v === "here") {
+      const c = book.chars[x.cid];
+      if (!c) return;
+      c.updatedAt = Math.max(Date.now(), x.u + 1);
+      liveSeen[x.cid] = liveSnap(c);
+      saveNow();
+      setStatus("「" + livePullName(c) + "」은(는) 이 기기 것을 써요. 계정에도 이 기기 것을 올렸어요.");
+    }
+  }
+  function livePullDlg(x) {
+    let d = $("lpDlg");
+    if (!d) {
+      d = document.createElement("dialog");
+      d.className = "dlg";
+      d.id = "lpDlg";
+      d.setAttribute("aria-labelledby", "lpTitle");
+      d.innerHTML = '<h2 id="lpTitle"></h2><p id="lpBody"></p><div class="lp-cmp" id="lpCmp"></div>' +
+        '<div class="dlg-actions"><button type="button" class="btn" id="lpLater">나중에</button><button type="button" class="btn" id="lpHere">이 기기 것 쓰기</button><button type="button" class="btn primary" id="lpAcct">계정 것으로 바꾸기</button></div>';
+      document.body.appendChild(d);
+      const st = document.createElement("style");
+      st.textContent = ".lp-cmp{display:grid;gap:6px;margin:4px 0 14px}.lp-cmp div{padding:7px 10px;border-radius:6px;background:var(--surface-2);font-size:13.5px}.lp-cmp b{display:block;font-size:12.5px;color:var(--muted);font-weight:600}";
+      document.head.appendChild(st);
+    }
+    const here = book.chars[x.cid];
+    const sum = c => { const sc = Array.isArray(c.scen) ? c.scen.filter(y => y && y.title) : []; return "다녀온 시나리오 " + sc.length + "개" + (sc.length ? " (최근 「" + sc[sc.length - 1].title + "」)" : ""); };
+    $("lpTitle").textContent = "「" + livePullName(here) + "」 — 어느 쪽 시트를 쓸까요?";
+    $("lpBody").textContent = "계정에 다른 기기에서 고친 시트가 있는데, 이 기기 시트와 내용이 달라요. 고른 쪽으로 기기들이 맞춰지고, 안 고른 쪽 내용은 사라져요(헷갈리면 「나중에」 → 먼저 「파일로 저장」).";
+    const box = $("lpCmp");
+    box.replaceChildren();
+    [["계정 (다른 기기에서 고친 것)", x.u, x.c], ["이 기기", Number(here.updatedAt) || 0, here]].forEach(([k, t, c]) => {
+      const div = document.createElement("div");
+      div.append(Object.assign(document.createElement("b"), { textContent: k }), document.createTextNode("「" + livePullName(c) + "」 · 고친 때 " + (t ? fmtTime(t) : "모름") + " · " + sum(c)));
+      box.appendChild(div);
+    });
+    return new Promise(res => {
+      const done = v => { ["lpLater", "lpHere", "lpAcct"].forEach(id => { $(id).onclick = null; }); d.oncancel = null; if (d.open) d.close(); res(v); };
+      $("lpLater").onclick = () => done("");
+      $("lpHere").onclick = () => done("here");
+      $("lpAcct").onclick = () => done("acct");
+      d.oncancel = e => { e.preventDefault(); done(""); };
+      d.showModal();
+      $("lpLater").focus();
+    });
+  }
+  // 다른 앱·탭에 갔다 오면 다시 확인(휴대폰에서 PC로 고치고 돌아오는 경우)
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && livePullOk()) { livePullAsked = {}; livePullCheck(true); } });
 
   // 메이킹 링크 페이지(다른 탭)에서 새 탁을 만들면 열려 있는 보드에도 바로 탭이 생김(로그인했으면 계정 탁 목록에도)
   window.addEventListener("storage", ev => { if (ev.key === LIVE_TABLES_KEY && LIVE) { loadLiveTables(); liveSyncTables(); liveNav(); if (boardOpen) { liveWatchAll(); paintBoard(); } } });
@@ -6050,6 +6356,8 @@ window.CocLive = (() => {
         }, e => setStatus("계정에서 불러오지 못했어요 — " + LIVE.why(e), true));
       }
       if (a && a.google) setTimeout(liveFreshCheck, 0);
+      liveWatchCur(); // 로그아웃이면 지켜보기도 끔
+      if (a && a.google) livePullCheck(true); // 다른 기기에서 고친 게 있으면 받아 옴
       if (a && a.google && !was) {
         if (C && book.chars[C.id]) liveSeen[C.id] = liveSnap(C);
         liveBackupAll();
