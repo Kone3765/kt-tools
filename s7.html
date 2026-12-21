@@ -648,6 +648,14 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
 
 .fi.orig { margin-top: 4px; font-size: 13px; padding-top: 4px; padding-bottom: 4px; }
 .sc-pend { margin: 2px 0 4px; color: var(--accent); font-weight: 600; }
+/* 성장할 기능: 이번 시나리오에서 오른 만큼 칸(2026-12-21) */
+.gl-w { display: inline-flex; align-items: stretch; }
+.gl-w .gl-item:not(:only-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.gl-now { display: inline-flex; align-items: center; gap: 1px; padding: 0 4px 0 6px; border: 1px solid var(--succ-ink); border-left: 0; border-radius: 0 5px 5px 0; background: var(--surface); color: var(--grow); font-weight: 700; font-size: 13.5px; cursor: text; }
+.gl-now .gl-in { width: 2.6em; border: 0; outline: 0; background: transparent; font: inherit; font-family: var(--font-num); color: var(--grow); padding: 2px 0; text-align: center; -moz-appearance: textfield; }
+.gl-now .gl-in::-webkit-inner-spin-button, .gl-now .gl-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.gl-now:focus-within { box-shadow: 0 0 0 2px var(--grow); }
+.gl-hint { flex-basis: 100%; font-size: 12px; opacity: .9; }
 </style>
 </head>
 <body>
@@ -816,6 +824,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
       <div class="growlist" id="growList" hidden>
         <b>성장할 기능</b>
         <div class="gl-items" id="glItems"></div>
+        <small class="gl-hint" id="glHint" hidden data-html2canvas-ignore>＋ 칸엔 이번 시나리오에서 오른 만큼만 적어요(예: 1D10에서 4 → 4). 성장 칸에 알아서 더해지고, 「변경 저장」을 하면 다음 시나리오는 다시 빈칸부터예요.</small>
         <div class="gl-edit" id="glEdit" hidden data-html2canvas-ignore></div>
         <button type="button" class="btn small" id="clearSucc" data-html2canvas-ignore>성공 체크 모두 지우기</button>
       </div>
@@ -3062,23 +3071,11 @@ window.CocLive = (() => {
     const items = [];
     SKILLS.forEach(s => {
       const st = peekSkill(s.id);
-      if (st.succ && skillRows[s.id]) items.push([skillLabel(s), skillTotal(s), skillRows[s.id].tr]);
-      dupsOf(s.id).forEach(x => { if (x.succ && x._row) items.push([extraLabel(x), extraTotal(x), x._row.tr]); });
+      if (st.succ && skillRows[s.id]) items.push([skillLabel(s), skillTotal(s), skillRows[s.id].tr, s.id]);
+      dupsOf(s.id).forEach(x => { if (x.succ && x._row) items.push([extraLabel(x), extraTotal(x), x._row.tr, "x:" + x.id]); });
     });
-    C.extra.filter(x => x.wsk).concat(C.extra.filter(x => !x.wsk && !x.dup)).forEach(x => { if (x.succ && x._row) items.push([extraLabel(x) || "추가 기능", extraTotal(x), x._row.tr]); });
-    const box = $("glItems");
-    box.replaceChildren(...items.map(([label, total, tr]) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "gl-item";
-      b.textContent = label;
-      const n = document.createElement("span");
-      n.textContent = total == null ? "–" : String(total);
-      b.appendChild(n);
-      b.setAttribute("aria-label", label + " " + (total == null ? "" : total) + " 위치로 가기");
-      b.addEventListener("click", () => jumpTo(label, tr));
-      return b;
-    }));
+    C.extra.filter(x => x.wsk).concat(C.extra.filter(x => !x.wsk && !x.dup)).forEach(x => { if (x.succ && x._row) items.push([extraLabel(x) || "추가 기능", extraTotal(x), x._row.tr, "x:" + x.id]); });
+    growListRender(items); // 기능마다 「＋ 이번에 오른 만큼」 칸(sheet_live.js)
     $("growList").hidden = items.length === 0;
     if (!items.length) $("glEdit").hidden = true;
     $("clearSucc").disabled = busy;
@@ -3272,13 +3269,13 @@ window.CocLive = (() => {
   const curOr = (cur, dflt) => (Number.isFinite(cur) ? cur : dflt);
   const money$ = n => "$" + n.toLocaleString("en-US");
   // 한국 원 어림값(2026-12-19 사용자 요청). 룰북(수호자 룰북·탐사자 핸드북)엔 원화 기준이 없어서 룰북 현대 표를 환율로 바꿈.
-  // 1920년대 표는 같은 재력이면 현대 표가 모든 칸에서 정확히 20배라 ×20 해서 「지금 돈」으로 침
+  // 1920년대 표도 그 달러 금액에 환율만 곱함(2026-12-21 사용자: ×20 「지금 돈」 말고 그 돈 그대로 원으로)
   const WON_RATE = 1340, WON_NOTE = "원화는 룰북에 없어서 1달러 " + WON_RATE.toLocaleString("en-US") + "원(2026년 12월 환율)으로 바꾼 어림값이에요.";
   // "$5,000" "$1백만" "$1억+" → 약 ○○ 원 (그 이상)
   function wonOf(s, era) {
     const m = String(s).replace(/,/g, "").match(/^\$([\d.]+)(백만|억)?(\+)?$/);
     if (!m) return "";
-    return "약 " + wonText(m[1] * (m[2] === "백만" ? 1e6 : m[2] === "억" ? 1e8 : 1) * (era === "1920s" ? 20 : 1) * WON_RATE) + (m[3] ? " 이상" : "");
+    return "약 " + wonText(m[1] * (m[2] === "백만" ? 1e6 : m[2] === "억" ? 1e8 : 1) * WON_RATE) + (m[3] ? " 이상" : "");
   }
   function paintMoney() {
     const era = C.moneyEra || (/18\d\d|19[0-4]\d|과거|고전|빅토리아|가스등/.test(C.prof.era || "") ? "1920s" : "modern");
@@ -3298,7 +3295,7 @@ window.CocLive = (() => {
       if (won) tr.cells[1].appendChild(mkSpan("won", won));
       $("moneyBody").appendChild(tr);
     });
-    $("moneyNote").textContent = WON_NOTE + (era === "1920s" ? " 1920년대 돈은 룰북 현대 표에 맞춰 20배 한 지금 돈이에요." : "");
+    $("moneyNote").textContent = WON_NOTE + (era === "1920s" ? " 1920년대 표도 그 달러 금액에 같은 환율만 곱했어요." : "");
   }
 
   // ===== 굴림 방식 표시 =====
@@ -5080,6 +5077,7 @@ window.CocLive = (() => {
   // 원화 어림값 글자(6판 연수입·재산, 7판 재력 — 같이 씀): 1608000 → "161만 원"
   function wonText(n) {
     if (!(n > 0)) return "";
+    if (n < 1e4) return (Math.round(n / 10) * 10).toLocaleString("en-US") + "원"; // 1920년대 잔돈 등: 670원 (천 단위로 뭉개지 않게)
     const step = n < 1e5 ? 1e3 : n < 1e6 ? 1e4 : 10 ** (Math.floor(Math.log10(n)) - 2);
     const v = Math.round(n / step) * step, eok = Math.floor(v / 1e8), man = Math.floor((v % 1e8) / 1e4), rest = Math.round((v % 1e4) / 1e3);
     return [eok && eok.toLocaleString("en-US") + "억", man && man.toLocaleString("en-US") + "만", rest && rest + "천"].filter(Boolean).join(" ") + " 원";
@@ -6027,6 +6025,72 @@ window.CocLive = (() => {
     const done = best.savedAt || ((best.changes || []).some(x => x.k === "성장") ? Infinity : 0);
     return bestAt > done ? best : null;
   }
+  // 성장할 기능 줄 그리기: 기능마다 「＋ 이번에 오른 만큼」 칸(2026-12-21 사용자 요청 — 성장 칸엔 지난 시나리오 성장까지 합쳐 있어서
+  // 이번 몫을 더해 적기가 귀찮음). 이번 몫 = 마지막 「변경 저장」(C.snap) 이후 오른 합계(snap에 없던 줄은 성장 칸 전부).
+  // ＋ 칸을 고치면 그 줄 성장 칸 = 성장 − 지금 이번 몫 + 새 값 → 따로 저장하는 값이 없어서 고쳐도 꼬이지 않음
+  function growListRender(items) {
+    const box = $("glItems");
+    const can = !viewMode && !!(C.locked && C.snap && C.snap.sk);
+    const trOf = {};
+    items.forEach(([, , tr, key]) => { trOf[key] = tr; });
+    box._tr = trOf;
+    const srcOf = key => (box._tr[key] ? box._tr[key].querySelector(".in.g input") : null);
+    const nowOf = key => {
+      const src = srcOf(key), b = can && C.snap.sk[key], e = allSkillEntries().find(x => x.key === key);
+      if (b && b.total != null && e && e.total != null) return e.total - b.total;
+      return src ? Number(src.value) || 0 : 0;
+    };
+    const keys = items.map(it => it[3]).join("|") + "#" + can;
+    if (box.dataset.keys !== keys) {
+      box.dataset.keys = keys;
+      box.replaceChildren(...items.map(([label, , , key]) => {
+        const w = document.createElement("span");
+        w.className = "gl-w";
+        w.dataset.k = key;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "gl-item";
+        b.textContent = label;
+        b.appendChild(Object.assign(document.createElement("span"), { className: "gl-tot" }));
+        b.addEventListener("click", () => { if (box._tr[key]) jumpTo(label, box._tr[key]); });
+        w.appendChild(b);
+        if (can) {
+          const lab = document.createElement("label");
+          lab.className = "gl-now";
+          lab.title = "이번 시나리오에서 오른 만큼만 적으면 성장 칸에 더해져요";
+          const inp = Object.assign(document.createElement("input"), { className: "gl-in", type: "number", min: "0", max: "99", placeholder: "0", autocomplete: "off" });
+          inp.inputMode = "numeric";
+          inp.setAttribute("aria-label", label + " 이번 시나리오에서 오른 만큼");
+          inp.addEventListener("input", () => {
+            const src = srcOf(key);
+            if (!src || busy) return;
+            const t = inp.value.trim(), v = t === "" ? 0 : Math.max(0, Math.min(99, Math.trunc(Number(t)) || 0));
+            const g = Number(src.value) || 0;
+            const ng = Math.max(0, g - nowOf(key) + v);
+            src.value = ng ? String(ng) : "";
+            src.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+          inp.addEventListener("change", () => { const n = nowOf(key); inp.value = n ? String(n) : ""; });
+          lab.append("+", inp);
+          w.appendChild(lab);
+        }
+        return w;
+      }));
+    }
+    // 합계·이번 몫만 고침(입력 중인 칸은 그대로 — 커서가 안 튀게)
+    items.forEach(([label, total, , key]) => {
+      const w = [...box.children].find(x => x.dataset.k === key);
+      if (!w) return;
+      const tt = total == null ? "–" : String(total);
+      w.querySelector(".gl-tot").textContent = tt;
+      w.querySelector(".gl-item").setAttribute("aria-label", label + " " + tt + " 위치로 가기");
+      const inp = w.querySelector(".gl-in");
+      if (!inp) return;
+      inp.disabled = busy;
+      if (document.activeElement !== inp) { const n = nowOf(key); inp.value = n ? String(n) : ""; }
+    });
+    $("glHint").hidden = !can || !items.length;
+  }
   async function scenAskSame(title) {
     const sc = C.scen.slice().reverse().find(x => scenKey(x.title) === scenKey(title));
     if (!sc) return null;
@@ -6311,7 +6375,7 @@ window.CocLive = (() => {
     d.innerHTML = '<h2 id="slTitle">코코포리아 로그로 성장 체크</h2><p class="dlg-err" id="slLock" hidden></p><p class="grow-note" id="slPts" hidden>올리면 직업·관심 포인트가 고정돼요 — 그 뒤엔 기능표에서 성장 칸만 고칠 수 있어요.</p>' +
       '<div class="field"><label for="slName">시나리오 이름</label><input class="fi" id="slName" autocomplete="off"></div>' +
       '<div class="grow-list" id="slList"></div>' +
-      '<p class="grow-note">성공한 판정만 성장 체크로 넣어요(이미 체크한 건 그대로예요). 성장 판정은 코코포리아에서 굴리고, 오른 수치는 기능표 「성장」 칸이나 「성장할 기능」에 적은 뒤 「변경 저장」을 누르세요.</p>' +
+      '<p class="grow-note">성공한 판정만 성장 체크로 넣어요(이미 체크한 건 그대로예요). 성장 판정은 코코포리아에서 굴리고, 오른 만큼은 위 「성장할 기능」의 ＋ 칸에 이번 몫만 적으면(성장 칸에 알아서 더해져요) 되고, 다 적은 뒤 「변경 저장」을 누르세요.</p>' +
       '<p class="dlg-err" id="slErr" hidden></p><div class="dlg-actions"><button type="button" class="btn" id="slCancel">취소</button><button type="button" class="btn primary" id="slOk">성장 체크 넣기</button></div>';
     document.body.appendChild(d);
     $("slCancel").addEventListener("click", () => d.close());
