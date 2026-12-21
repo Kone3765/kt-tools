@@ -1208,7 +1208,9 @@ window.CocLive = (() => {
       // [기능, 합계, 직업, 취미·관심, 성장, 성공 체크]
       skills: rows(o.skills, 120, x => [s(x[0], 40), num(x[1]), num(x[2]) || 0, num(x[3]) || 0, num(x[4]) || 0, x[5] ? 1 : 0]),
       wp: rows(o.wp, 20, x => [s(x[0], 60), s(x[1], 40)]), scen: (Array.isArray(o.scen) ? o.scen : []).slice(-40).map(x => s(x, 60)).filter(Boolean),
-      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]), ih: s(o.ih, 24) };
+      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]), ih: s(o.ih, 24),
+      // 키퍼 ★추천 기능 이름(플레이어 보드 「기능 비교」에 ★, 2026-12-21 사용자 요청)
+      rec: (Array.isArray(o.rec) ? o.rec : []).slice(0, 80).map(x => s(x, 40)).filter(Boolean) };
   }
   // 배경·메모(bg)는 한 칸 한도를 넘을 수 있어 JSON을 잘라서 <id>~1 … ~SHARE_PARTS 에 담고, 한 번에(update) 같이 씀. 안 쓰는 칸은 지움
   const SHARE_PARTS = 9, SHARE_LEN = 11000;
@@ -5550,6 +5552,7 @@ window.CocLive = (() => {
           : [st("체력", "hp", dv.hp), st("마력", "mp", dv.mp), st("이성", "san", dv.san, dv.sanmax), st("행운", "luk", dv.luck)],
         mad: [c.mad.temp && "일시적 광기", c.mad.long && "장기적 광기"].filter(Boolean).join(" · "),
         skills,
+        rec: c.rec && Array.isArray(c.rec.skills) ? c.rec.skills : [], // 키퍼 ★추천(플레이어 보드 기능 비교에 ★)
         wp: c.weapons.filter(w => w.name).map(w => [w.name + (w.dmg ? " · " + w.dmg : ""), fmt(weaponJudge(w))]),
         scen: c.scen.map(x => x.title),
         bg: [...LIVE_BG.map(([label, k]) => [label, (c.back || {})[k]]), ["백스토리", c.notes.backstory], ["비이상적 경험 · 메모", c.notes.history]].map(([l, v]) => [l, String(v || "").trim()]).filter(x => x[1])

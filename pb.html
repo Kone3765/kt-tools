@@ -106,7 +106,11 @@ td.no { color: var(--line); }
 .tbox + .ttl { margin-top: 16px; }
 th small.pl { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
 td.down { color: var(--neg); font-weight: 600; }
-td.top { font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+/* 제일 높은 값 강조 — 「사람별」 카드의 .top(그리드)과 이름이 겹쳐 칸이 표에서 빠지고 옆 칸과 합쳐지던 것(2026-12-21 사용자 제보) → best로 */
+th .rstar { color: var(--accent); margin-right: 4px; font-weight: 700; }
+th.rec { font-weight: 700; }
+.rlegend { margin-top: 6px; }
+td.best { font-weight: 600; color: var(--accent); background: var(--accent-soft); }
 .empty { margin: 0; padding: 28px 16px; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; }
 .foot { font-size: 13px; color: var(--muted); margin: 0; }
 [hidden] { display: none !important; }
@@ -369,7 +373,9 @@ window.CocLive = (() => {
       // [기능, 합계, 직업, 취미·관심, 성장, 성공 체크]
       skills: rows(o.skills, 120, x => [s(x[0], 40), num(x[1]), num(x[2]) || 0, num(x[3]) || 0, num(x[4]) || 0, x[5] ? 1 : 0]),
       wp: rows(o.wp, 20, x => [s(x[0], 60), s(x[1], 40)]), scen: (Array.isArray(o.scen) ? o.scen : []).slice(-40).map(x => s(x, 60)).filter(Boolean),
-      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]), ih: s(o.ih, 24) };
+      bg: rows(o.bg, 16, x => [s(x[0], 30), s(x[1], 60000)]).filter(x => x[1]), ih: s(o.ih, 24),
+      // 키퍼 ★추천 기능 이름(플레이어 보드 「기능 비교」에 ★, 2026-12-21 사용자 요청)
+      rec: (Array.isArray(o.rec) ? o.rec : []).slice(0, 80).map(x => s(x, 40)).filter(Boolean) };
   }
   // 배경·메모(bg)는 한 칸 한도를 넘을 수 있어 JSON을 잘라서 <id>~1 … ~SHARE_PARTS 에 담고, 한 번에(update) 같이 씀. 안 쓰는 칸은 지움
   const SHARE_PARTS = 9, SHARE_LEN = 11000;
@@ -852,7 +858,7 @@ window.CocLive = (() => {
         th.scope = "row";
         th.append(el("small", "pl", mine.has(x.cid) ? "나" : x.player || "\u00a0"));
         tr.append(th, ...ref.st.map((_, i) => { const r = x.st[i]; return r ? el("td", down(r) && !/이성|SAN/.test(r[0]) ? "down" : "", show(r[1]) + "/" + show(r[2])) : el("td", "no", "·"); }),
-          ...ref.ab.map((_, i) => { const r = x.ab[i]; return r ? el("td", r[1] != null && r[1] === top[i] ? "top" : "", show(r[1])) : el("td", "no", "·"); }),
+          ...ref.ab.map((_, i) => { const r = x.ab[i]; return r ? el("td", r[1] != null && r[1] === top[i] ? "best" : "", show(r[1])) : el("td", "no", "·"); }),
           ...ref.info.map((_, i) => { const r = x.info[i]; return r ? el("td", "", r[1]) : el("td", "no", "·"); }));
         body.append(tr);
       });
@@ -863,8 +869,12 @@ window.CocLive = (() => {
     });
     return out;
   }
+  // 기능 이름 비교용(띄어쓰기·괄호 모양 무시)
+  const skKey = s => String(s || "").replace(/[\s\u3000]/g, "").replace(/[（【「『〈《［\[]/g, "(").replace(/[）】」』〉》］\]]/g, ")").toLowerCase();
   function skills(mine) {
     const who = sorted(mine);
+    // 이 탁 키퍼의 ★추천 기능(시트마다 같은 링크로 받았으니 합침)
+    const rec = new Set(who.flatMap(x => x.rec || []).map(skKey));
     const rows = new Map();
     who.forEach((x, i) => x.skills.forEach(([s, n]) => { if (!rows.has(s)) rows.set(s, []); rows.get(s)[i] = n; }));
     if (!rows.size) return el("p", "empty", "아직 아무도 기능을 안 찍었어요.");
@@ -872,15 +882,19 @@ window.CocLive = (() => {
     hr.append(el("th", "", "기능"), ...who.map(x => { const th = el("th", "", x.name || "이름 없음"); th.scope = "col"; th.append(el("small", "", mine.has(x.cid) ? "나" : x.player || " ")); return th; }));
     head.append(hr);
     [...rows].sort((a, b) => a[0].localeCompare(b[0], "ko")).forEach(([s, ns]) => {
-      const tr = el("tr"), th = el("th", "", s), nums = who.map((_, i) => ns[i]).filter(n => typeof n === "number"), top = nums.length > 1 ? Math.max(...nums) : null;
+      const tr = el("tr"), th = el("th", rec.has(skKey(s)) ? "rec" : "", s), nums = who.map((_, i) => ns[i]).filter(n => typeof n === "number"), top = nums.length > 1 ? Math.max(...nums) : null;
       th.scope = "row";
-      tr.append(th, ...who.map((_, i) => (i in ns ? el("td", ns[i] != null && ns[i] === top ? "top" : "", ns[i] == null ? "–" : ns[i]) : el("td", "no", "·"))));
+      if (rec.has(skKey(s))) { const star = el("span", "rstar", "★"); star.title = "키퍼 추천 기능"; th.prepend(star); }
+      tr.append(th, ...who.map((_, i) => (i in ns ? el("td", ns[i] != null && ns[i] === top ? "best" : "", ns[i] == null ? "–" : ns[i]) : el("td", "no", "·"))));
       body.append(tr);
     });
     table.append(head, body);
     const box = el("div", "tbox");
     box.append(table);
-    return box;
+    if (!rec.size) return box;
+    const out = document.createDocumentFragment();
+    out.append(box, el("p", "foot rlegend", "★ = 이번 세션 키퍼 추천 기능"));
+    return out;
   }
   function paint() {
     const all = tables(), me = all.find(x => x.t === cur), nav = $("tabs");
