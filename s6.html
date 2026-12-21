@@ -273,7 +273,7 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 .sk td.ok, .sk thead th:first-child { padding-left: 2px; padding-right: 2px; }
 .sk td.ok input { accent-color: var(--accent); }
 /* 성공 체크 = 다이스 사이트의 강조색(초록 시트는 초록, 보라 시트는 보라) */
-/* 줄 색: 찍은 기능 = 시트 색(초록/보라) 진하게, 성장 체크 = 형광 노랑 */
+/* 줄 색: 초기치와 달라진 기능(찍음·성장) = 시트 색(초록/보라) 진하게, 성장 체크 = 형광 노랑 */
 /* 2026-12-21 사용자 요청: 찍은 기능 = 예전 성장 체크의 진한 색, 성장 체크 = 형광 노랑(초록·보라 시트 공통) */
 :root { --succ-ink: #5E4600; --inv-bg: #BFDAD0; --succ-bg: #FFE066; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --succ-ink: #FFD84D; --inv-bg: #24473F; --succ-bg: #4D3D00; } }
@@ -2447,11 +2447,11 @@ window.CocLive = (() => {
       const row = skillRows[s.id], st = peekSkill(s.id), b = skillBase(s);
       if (s.own) row.label.textContent = langLabel(C.prof.nation);
       row.bs.textContent = b == null ? (s.base === "EDU5" ? "EDU×5" : "DEX×2") : String(b);
-      paintTotal(row.tot, row.tr, skillTotal(s), st.grow || 0, (st.job || 0) + (st.hobby || 0) > 0);
+      paintTotal(row.tot, row.tr, skillTotal(s), st.grow || 0, (st.job || 0) + (st.hobby || 0) + (st.grow || 0) !== 0); // 초기치와 다르면 칠함(성장만으로 오른 기능 포함, 2026-12-21)
     });
     C.extra.forEach(x => {
       if (!x._row) return;
-      paintTotal(x._row.tot, x._row.tr, extraTotal(x), x.grow || 0, (x.job || 0) + (x.hobby || 0) > 0);
+      paintTotal(x._row.tot, x._row.tr, extraTotal(x), x.grow || 0, (x.job || 0) + (x.hobby || 0) + (x.grow || 0) !== 0);
     });
   }
   function paintPoints(dv) {
