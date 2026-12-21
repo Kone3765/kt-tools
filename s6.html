@@ -4211,6 +4211,7 @@ window.CocLive = (() => {
       bookDropBlank();
       if (boardOpen) setBoard(false);
       addChar(c);
+      if (m.t) liveMarkFresh(c); // 탁 링크로 만든 시트는 손대기 전엔 키퍼·플레이어 보드·계정 백업에 안 올림(sheet_live.js)
       mkDone();
       try { localStorage.setItem(STORE + ":mk", JSON.stringify({ token, id: c.id })); } catch (e) {}
       const live = !!m.t && liveConnect(c, m.t, m.title);
@@ -4414,6 +4415,21 @@ window.CocLive = (() => {
   // 같은 브라우저에 옛 탭이 열려 있어도 서버의 더 새 내용을 덮지 않음(live.js의 u 비교)
   var liveSeen = {};
   const liveSnap = c => JSON.stringify(c, (k, v) => (k === "_row" || k === "updatedAt" ? undefined : v));
+  // ---- 메이킹 링크로 막 만든 시트(아직 손 안 댐): 키퍼 보드·플레이어 보드·계정 백업에 안 올림(2026-12-21 사용자 요청) ----
+  // 다른 기기에서 쓰던 시트가 있는데 새 기기에서 링크를 열면 빈 시트가 하나 더 올라가던 것. 이름을 쓰거나 주사위를 한 번이라도 굴리는 등
+  // 뭐든 바뀌면(확정 안 해도) 표시를 지우고 그때부터 평소처럼 올림. 비교는 정리(normalize)한 내용을 키 순서대로 — 다시 열 때 생기는 빈 칸 차이는 무시
+  const LIVE_FRESH_KEY = STORE + ":fresh";
+  const liveCanon = c => cyrb53(JSON.stringify(normalize(JSON.parse(bookStr(c))), (k, v) => (k === "updatedAt" ? undefined : v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v)));
+  function liveFreshRead() { try { const x = JSON.parse(localStorage.getItem(LIVE_FRESH_KEY) || "{}"); return x && typeof x === "object" ? x : {}; } catch (e) { return {}; } }
+  function liveFreshSet(id, v) { const x = liveFreshRead(); if (v) x[id] = v; else delete x[id]; try { localStorage.setItem(LIVE_FRESH_KEY, JSON.stringify(x)); } catch (e) {} }
+  function liveMarkFresh(c) { if (c && c.id) liveFreshSet(c.id, { h: liveCanon(c) }); }
+  function liveFresh(id) {
+    const f = liveFreshRead()[id], c = book.chars[id];
+    if (!f || !c) return false;
+    if (f.h === liveCanon(c)) return true;
+    liveFreshSet(id, null); // 한 번 바뀌면 다시는 「손 안 댐」이 아님
+    return false;
+  }
   function liveTouch() {
     // 연동 중인 시트 + (구글 로그인했으면) 지금 고치는 시트 — 계정 백업의 「어느 쪽이 최신」 비교에도 씀
     const ids = new Set(Object.keys(liveMap));
@@ -4437,7 +4453,7 @@ window.CocLive = (() => {
   function livePushAll() {
     Object.entries(liveMap).forEach(([id, v]) => {
       const c = book.chars[id];
-      if (!c || v.off) return;
+      if (!c || v.off || liveFresh(id)) return;
       const s = liveSent[id] || (liveSent[id] = {});
       s.busy = true;
       const slow = setTimeout(() => { if (s.busy) paintLive(); }, 400);
@@ -4478,6 +4494,7 @@ window.CocLive = (() => {
   // 시트를 지울 때: 보내기만 그만둠. 키퍼 보드의 시트는 플레이어 쪽에서 절대 안 지움(실수로 지워지던 문제, 2026-12-18 사용자 제보) — 빼는 건 키퍼
   function liveForget(id) {
     const v = liveMap[id];
+    liveFreshSet(id, null);
     if (!v) return;
     setLive(id, null);
     delete liveSent[id];
@@ -4540,8 +4557,9 @@ window.CocLive = (() => {
     const head = document.createElement("div");
     head.className = "rb-head";
     head.appendChild(Object.assign(document.createElement("b"), { textContent: "키퍼 보드 실시간 연동" + (v.title ? " · " + v.title : "") }));
-    const bad = !!s.err || !!s.stale || liveOffline();
-    const text = s.err ? "⚠ " + s.err : liveOffline() ? "○ 오프라인 — 다시 연결되면 보내요" : s.busy ? "보내는 중…" : s.stale ? "⚠ 다른 탭·창에서 더 최근에 고친 내용이 키퍼 보드에 있어요 — 이 탭은 새로 고침(F5)한 뒤 고쳐 주세요" : s.at ? "● 키퍼 보드에 올라가 있어요 · " + liveClock(s.at) : "연결 중…";
+    const fresh = liveFresh(C.id);
+    const bad = !fresh && (!!s.err || !!s.stale || liveOffline());
+    const text = fresh ? "○ 아직 아무것도 안 고쳐서 키퍼 보드엔 안 올렸어요 — 이름을 쓰거나 주사위를 굴리는 등 뭐든 고치면 바로 올라가요" : s.err ? "⚠ " + s.err : liveOffline() ? "○ 오프라인 — 다시 연결되면 보내요" : s.busy ? "보내는 중…" : s.stale ? "⚠ 다른 탭·창에서 더 최근에 고친 내용이 키퍼 보드에 있어요 — 이 탭은 새로 고침(F5)한 뒤 고쳐 주세요" : s.at ? "● 키퍼 보드에 올라가 있어요 · " + liveClock(s.at) : "연결 중…";
     head.appendChild(mkSpan("live-st" + (bad ? " bad" : ""), text));
     const off = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "연동 멈추기" });
     off.addEventListener("click", liveDisconnect);
@@ -4871,17 +4889,82 @@ window.CocLive = (() => {
     const within = (p, no) => Promise.race([p.catch(() => no), new Promise(r => setTimeout(() => r(no), navigator.onLine === false ? 0 : 15000))]), local = mkLocalKey(m);
     Promise.all([within(LIVE.listMine(m.t), []), local || within(LIVE.keeperKey(m.t), "")]).then(([list, k]) => mkKeeperAsk(m, k, false, () => mkRecoverFrom(m, make, list)));
   }
-  async function mkRecoverFrom(m, make, list) {
-    const x = list.filter(y => y.app === SHARE_APP && !book.chars[y.cid]).sort((a, b) => b.u - a.u)[0];
-    const name = x && ((x.c.prof && x.c.prof.name) || "이름 없음");
-    if (!x || !(await askConfirm("이 탁에 올렸던 시트를 되찾을까요?", "「" + name + "」이(가) 이 기기에는 없는데 서버에 남아 있어요(마지막 저장 " + fmtTime(x.at || x.u) + "). 「되찾기」를 누르면 그대로 불러와서 이어서 써요. 「취소」를 누르면 새 시트를 만들어요.", "되찾기"))) { make(); return; }
+  // 이 탁에 이 계정이 올린 시트(목록) 가운데 이 기기에 없는 것 → 없으면 계정 백업에서 같은 메이킹 링크로 만든 것
+  async function liveFindOther(t, list, token) {
+    let x = list.filter(y => y.app === SHARE_APP && !book.chars[y.cid]).sort((a, b) => b.u - a.u)[0] || null;
+    if (!x && token && liveAcct && liveAcct.google) {
+      try { x = (await LIVE.listBackups()).filter(y => y.app === SHARE_APP && !book.chars[y.cid] && y.c && y.c.mk === token).sort((a, b) => b.u - a.u)[0] || null; } catch (e) {}
+      if (x) x = Object.assign({}, x, { backup: true });
+    }
+    return x;
+  }
+  // 찾은 시트를 이 기기로 불러와 그 탁에 다시 연결
+  async function liveTake(x, t, title) {
+    let img = (x.c.prof && x.c.prof.img) || "";
+    if (!img && x.backup) { try { img = await LIVE.backupImg(x.cid); } catch (e) {} }
+    const c = normalize(Object.assign({}, x.c, { id: x.cid }));
+    c.prof.img = img || "";
     if (boardOpen) setBoard(false);
     bookDropBlank();
-    const c = normalize(Object.assign({}, x.c, { id: x.cid }));
     addChar(c);
-    liveConnect(c, m.t, m.title);
+    liveConnect(c, t, title);
+    return c;
+  }
+  async function mkRecoverFrom(m, make, list) {
+    const x = await liveFindOther(m.t, list, m.token);
+    if (!x) { mkAskOther(m, make); return; }
+    const name = (x.c.prof && x.c.prof.name) || "이름 없음";
+    if (!(await askConfirm("이 탁에 올렸던 시트를 되찾을까요?", "「" + name + "」이(가) 이 기기에는 없는데 " + (x.backup ? "구글 계정 백업" : "서버") + "에 남아 있어요(마지막 저장 " + fmtTime(x.at || x.u) + "). 「되찾기」를 누르면 그대로 불러와서 이어서 써요. 「취소」를 누르면 새 시트를 만들어요.", "되찾기"))) { make(); return; }
+    await liveTake(x, m.t, m.title);
     mkDone();
     setStatus("「" + name + "」을(를) 되찾았어요. 키퍼 보드에도 다시 연결했어요.");
+  }
+  // 이 기기·이 계정엔 이 탁 시트가 없음: 다른 기기에서 만든 게 있으면 구글 로그인으로 가져오게(그냥 만들면 키퍼 보드에 같은 사람 시트가 두 장)
+  // 「기다릴게요」면 주소에 링크를 남겨 둠 → 다른 기기에서 로그인한 뒤 새로 고침하면 다시 찾음
+  async function mkAskOther(m, make) {
+    const google = !!(liveAcct && liveAcct.google);
+    if (google) {
+      if (await askConfirm("이 탁 시트를 새로 만들까요?", "이 구글 계정엔 이 탁 시트가 없어요. 다른 기기(PC 등)에서 만든 시트가 있다면 그 기기에서 시트 위 「구글로 로그인」을 같은 계정으로 누른 뒤, 여기서 이 페이지를 새로 고침하면 가져올 수 있어요.", "새로 만들기", false, "기다릴게요")) make();
+      else setStatus("다른 기기에서 같은 구글 계정으로 로그인한 뒤 이 페이지를 새로 고침하면 그 시트를 찾아요.");
+      return;
+    }
+    if (await askConfirm("다른 기기에서 이 탁 시트를 만들었나요?", "처음이면 「새로 만들기」를 누르세요. 다른 기기(PC 등)에서 이미 만들었다면 「구글 로그인해서 가져오기」를 눌러 주세요 — 그 기기에서도 같은 구글 계정으로 로그인돼 있어야 찾을 수 있어요.", "새로 만들기", false, "구글 로그인해서 가져오기")) { make(); return; }
+    saveNow();
+    let r;
+    try { r = await LIVE.googleLogin(); } catch (e) { setStatus("로그인하지 못했어요 — " + LIVE.why(e) + ". 이 페이지를 새로 고침하면 다시 물어봐요.", true); return; }
+    // 다른 기기에서 쓰던 계정 → 그 계정으로 다시 열면(주소에 링크가 남아 있음) 그 기기 시트를 찾아 되찾기를 물어봄
+    if (r.switched) { try { sessionStorage.setItem("coc-acct-new", "1"); } catch (e) {} location.reload(); return; }
+    // 이 계정을 이 기기에서 처음 씀 = 다른 기기는 아직 이 계정으로 로그인 안 함
+    if (await askConfirm("다른 기기 시트를 아직 못 찾았어요", "이 구글 계정은 이 기기에서 처음 쓰여서, 다른 기기의 시트가 아직 계정에 없어요. 다른 기기에서 시트 위 「구글로 로그인」을 같은 계정으로 누른 뒤, 여기서 이 페이지를 새로 고침하면 가져올 수 있어요.", "그냥 새로 만들기", false, "기다릴게요")) make();
+    else setStatus("다른 기기에서 같은 구글 계정으로 로그인한 뒤 이 페이지를 새로 고침하면 그 시트를 찾아요.");
+  }
+  // 로그인으로 다른 기기 계정과 합쳐졌을 때: 이 기기에서 링크로 만든 손 안 댄 시트가 있고, 그 탁에 이 계정이 올린 다른 시트가 있으면
+  // 빈 시트는 치우고 그 시트를 가져올지 물음(빈 시트는 서버에 안 올라가 있음). 「그냥 두기」면 그 시트로는 다시 안 물음
+  var liveFreshAsked = false;
+  async function liveFreshCheck() {
+    if (liveFreshAsked || !LIVE || viewMode || liveSync || /^#mk[12]\./.test(location.hash)) return; // 메이킹 링크를 여는 중이면 그쪽이 물어봄
+    if (busy || document.querySelector("dialog[open]")) { setTimeout(liveFreshCheck, 2000); return; } // 다른 확인 창과 겹치지 않게
+    liveFreshAsked = true;
+    for (const id of Object.keys(liveFreshRead())) {
+      const f = liveFreshRead()[id], v = liveMap[id];
+      if (!f || f.no || !v || !liveFresh(id)) continue;
+      let list = [];
+      try { list = await LIVE.listMine(v.t); } catch (e) { continue; }
+      const x = await liveFindOther(v.t, list, book.chars[id].mk);
+      if (!x || !liveFresh(id)) continue;
+      const name = (x.c.prof && x.c.prof.name) || "이름 없음";
+      if (!(await askConfirm("다른 기기에서 쓰던 「" + name + "」을(를) 가져올까요?", "같은 구글 계정으로 다른 기기에서 이 탁에 올린 시트가 있어요(마지막 저장 " + fmtTime(x.at || x.u) + "). 「가져오기」를 누르면 그 시트를 불러오고, 이 기기에서 링크로 막 만든 빈 시트(아직 손 안 댐)는 치워요.", "가져오기", false, "그냥 두기"))) {
+        liveFreshSet(id, Object.assign({}, f, { no: 1 }));
+        continue;
+      }
+      if (!liveFresh(id)) continue; // 묻는 사이에 고쳤으면 그대로 둠
+      liveForget(id);
+      bookDeleted(id);
+      delete book.chars[id];
+      book.order = book.order.filter(y => y !== id);
+      await liveTake(x, v.t, v.title);
+      setStatus("「" + name + "」을(를) 가져왔어요. 링크로 만든 빈 시트는 치웠어요.");
+    }
   }
   // 받은 링크 열기 창: 탁 코드가 든 메이킹 링크면 「지금 시트를 이 탁에 연결」 버튼을 보여 줌
   function liveShareInput() {
@@ -5157,7 +5240,7 @@ window.CocLive = (() => {
   function liveBackupAll() {
     if (liveSync) return;
     if (!LIVE || !liveAcct || !liveAcct.google || viewMode) return;
-    Promise.all(book.order.map(id => (book.chars[id] && !bookIsBlank(id) ? LIVE.backupChar(SHARE_APP, book.chars[id]) : false))).then(r => {
+    Promise.all(book.order.map(id => (book.chars[id] && !bookIsBlank(id) && !liveFresh(id) ? LIVE.backupChar(SHARE_APP, book.chars[id]) : false))).then(r => {
       liveBackupErr = "";
       if (r.some(Boolean) || !liveBackupAt) liveBackupAt = Date.now();
       if ($("acDlg") && $("acDlg").open) paintAcctDlg();
@@ -5337,6 +5420,7 @@ window.CocLive = (() => {
           if (x) liveRestore(x, false); else setStatus("계정에서 그 캐릭터를 못 찾았어요(지워졌을 수 있어요).", true);
         }, e => setStatus("계정에서 불러오지 못했어요 — " + LIVE.why(e), true));
       }
+      if (a && a.google) setTimeout(liveFreshCheck, 0);
       if (a && a.google && !was) {
         if (C && book.chars[C.id]) liveSeen[C.id] = liveSnap(C);
         liveBackupAll();

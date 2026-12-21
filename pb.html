@@ -683,6 +683,8 @@ window.CocLive = (() => {
         top.append(b, nm);
         w.append(top);
       } else w.append(nm);
+      // 기능만 있는 카드 = 예전 시트(2026-12-19 전)가 올린 것. 플레이어는 남의 시트를 다시 올릴 수 없어서 안내만
+      if (!x.ab.length && !x.st.length) w.append(el("p", "sub", "예전 시트 버전이 올린 카드라 기능만 보여요. 이 플레이어가 시트를 한 번 열거나(새로 고침) 키퍼가 키퍼 보드를 열면 능력치·상태까지 채워져요."));
       if (x.st.length) {
         const g = el("div", "sts");
         // 이성은 최대치까지 차 있는 게 보통이 아니라서 줄었다는 색을 안 씀

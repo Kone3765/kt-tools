@@ -668,7 +668,9 @@ window.CocLive = (() => {
   function refresh() {
     if (!LIVE || !acct || !acct.google) { remote = []; acctLoading = false; paint(); return; }
     const jobs = [];
-    SRC.forEach(s => { const b = readBook(s); if (b) Object.keys(b.chars).forEach(id => { const c = b.chars[id]; if (c && typeof c === "object" && c.id) jobs.push(LIVE.backupChar(s.app, c).catch(() => false)); }); });
+    // 메이킹 링크로 막 만들고 아직 손 안 댄 시트(<저장소>:fresh, 시트 페이지가 고치는 순간 지움)는 백업 안 함 — 다른 기기에 빈 시트가 하나 더 생기지 않게
+    const freshOf = s => { try { return JSON.parse(localStorage.getItem(s.key + ":fresh") || "{}") || {}; } catch (e) { return {}; } };
+    SRC.forEach(s => { const b = readBook(s), fr = freshOf(s); if (b) Object.keys(b.chars).forEach(id => { const c = b.chars[id]; if (c && typeof c === "object" && c.id && !fr[id]) jobs.push(LIVE.backupChar(s.app, c).catch(() => false)); }); });
     backingUp = Promise.all(jobs).then(() => LIVE.listBackups()).then(list => { remote = list.filter(y => !dropped.has(y.cid)); acctLoading = false; paint(); }, () => { remote = []; acctLoading = false; paint(); });
   }
   if (LIVE) LIVE.onAccount(a => { const was = acct && acct.google ? acct.uid : null; acct = a; acctLoading = false; if ((a && a.google ? a.uid : null) !== was || !a || !a.google) refresh(); else paint(); });
