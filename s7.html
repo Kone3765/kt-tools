@@ -525,7 +525,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
 .ptfloat .pf-h { font-size: 12px; font-weight: 600; color: var(--accent); }
 .ptfloat b { font-family: var(--font-num); font-size: 20px; line-height: 1.15; }
 .ptfloat b .neg { color: var(--neg); }
-.occsearch { margin-bottom: 4px; padding: 4px 8px; font-size: 13px; }
+.occpick { margin-top: 4px; }
 .specpick { display: inline-flex; flex-wrap: wrap; gap: 3px; align-items: center; vertical-align: middle; }
 .specpick .sel { width: auto; max-width: 8.5em; height: 28px; padding: 2px 4px; font-size: 12.5px; }
 .anypick .sel { max-width: 13em; }
@@ -694,8 +694,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
       <div class="fields">
         <div class="field"><label for="f-name">이름</label><input class="fi name" id="f-name" data-bind="prof.name" autocomplete="off"></div>
         <div class="field"><label for="f-player">플레이어</label><input class="fi" id="f-player" data-bind="prof.player" autocomplete="off"></div>
-        <div class="field"><label for="f-occ">직업 고르기</label><input class="fi occsearch" id="occSearch" type="search" autocomplete="off" placeholder="직업 검색 (예: 기자, [현대], 범죄자)" data-html2canvas-ignore><select class="sel" id="f-occ"></select></div>
-        <div class="field"><label for="f-job">직업 이름</label><input class="fi" id="f-job" data-bind="prof.job" autocomplete="off"></div>
+        <div class="field"><label for="f-job">직업</label><input class="fi" id="f-job" data-bind="prof.job" autocomplete="off" placeholder="직업 이름 · 검색 (예: 기자, [현대], 범죄자)"><select class="sel occpick" id="f-occ" aria-label="직업 목록에서 고르기"></select></div>
         <div class="field"><label for="f-jobf">직업 기능 점수 계산</label><select class="sel" id="f-jobf"></select></div>
         <div class="field"><label for="f-age" id="ageLabel">나이</label><input class="fi" id="f-age" data-bind="prof.age" autocomplete="off" inputmode="numeric" placeholder="15~89"></div>
         <div class="field"><label for="f-sex">성별</label><input class="fi" id="f-sex" data-bind="prof.sex" autocomplete="off"></div>
@@ -902,7 +901,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
       <li>캐릭터는 <b>이 브라우저에만</b> 저장돼요. 백업하거나 다른 기기로 옮기거나 수호자에게 보낼 땐 「파일로 저장」한 JSON 파일을 쓰세요. 받은 사람은 「파일 불러오기」를 누르거나 파일을 이 창에 끌어다 놓으면 보라 시트는 보라로, 초록 시트는 초록으로 똑같이 열려요. 6판 시트와는 저장소가 따로예요.</li>
       <li><b>보라 시트(일괄 굴리기)</b>는 「한꺼번에 굴리기」로만 특성치가 정해지고, 「4회 굴림 중 3회째 채택」처럼 맨 위 띠와 이미지·파일 이름에 찍혀요. <b>초록 시트(개별 굴리기)</b>는 하나씩 다시 굴리거나 직접 입력할 수 있어요.</li>
       <li><b>나이</b>를 적으면 특성치 아래 「나이 보정」 칸이 그 연령대 규칙을 보여 줘요(나이 칸 이름에 마우스를 올리면 표 전체). 근력·건강·민첩성(15~19세는 근력·크기)에서 뺄 점수는 직접 나누고, 외모·교육 감소와 이동력은 자동이에요. 「교육 향상 판정」을 누르면 1D100이 굴러가고, 성공하면 「1D10 굴리기」로 늘어난 만큼 교육이 올라요. 15~19세는 행운을 한 번 더 굴려 높은 쪽을 써요. 보라 시트의 이 굴림들은 채택한 굴림과 함께 기록·검증돼요.</li>
-      <li><b>직업 고르기</b>엔 수호자 룰북·탐사자 핸드북의 직업이 다 있어요([과거] = 1920년대 고전 배경 전용, [현대] = 현대 전용). 고르면 직업 기능 점수 공식·재력 범위와 직업 기능 8칸이 나와요. 직업이 정해 준 기능은 자동으로 체크되고, 「A 또는 B」「대인 관계 기능 한 개」「다른 기능 두 개」 같은 칸은 체크하거나 목록에서 골라요. <b>체크한 기능(과 재력)에만 직업 기능 점수를 넣을 수 있어요.</b> 재력에는 관심 기능 점수를 쓸 수 없어요. 목록에 없으면 「직접 입력」으로 두고 공식만 고르세요(이때는 제한 없음). 시대는 자유롭게 적고(미래도 OK), 시대 한정 기능도 직접 골라 쓰면 돼요.</li>
+      <li><b>직업</b> 칸에 직업 이름을 쓰면 아래 목록이 그 글자가 든 직업(없으면 비슷한 직업)으로 좁혀져요. 목록엔 수호자 룰북·탐사자 핸드북의 직업이 다 있어요([과거] = 1920년대 고전 배경 전용, [현대] = 현대 전용). 고르면 직업 기능 점수 공식·재력 범위와 직업 기능 8칸이 나와요. 직업이 정해 준 기능은 자동으로 체크되고, 「A 또는 B」「대인 관계 기능 한 개」「다른 기능 두 개」 같은 칸은 체크하거나 목록에서 골라요. <b>체크한 기능(과 재력)에만 직업 기능 점수를 넣을 수 있어요.</b> 재력에는 관심 기능 점수를 쓸 수 없어요. 목록에 없으면 「직접 입력」으로 두고 공식만 고르세요(이때는 제한 없음). 「정신과 의사 겸 의사」처럼 직접 쓴 이름은 비슷한 직업을 골라도 그대로 남아요. 시대는 자유롭게 적고(미래도 OK), 시대 한정 기능도 직접 골라 쓰면 돼요.</li>
       <li>과학·근접전·사격·예술/공예·생존술·조종은 전문 분야를 <b>목록에서 고르거나 「직접 입력」</b>하면 초기치가 자동으로 들어가요(근접전(도검) 20, 과학(수학) 10 …). 이름 옆 <b>＋</b>로 줄을 늘릴 수 있고, 언어(외국어)는 언어 이름을 적어요. 희귀 기능(비밀 지식·포격 포함)은 수동 추가 칸에서 넣으세요.</li>
       <li>점선 밑줄·「?」가 있는 곳(나이·재력·언어(외국어)·크툴루 신화)은 마우스를 올리거나 길게 누르면 설명이 떠요. 외국어는 수치별로 얼마나 알아듣는지, 재력은 생활 수준을 보여 줘요.</li>
       <li>무기 표에서 무기를 고르면 그 무기의 기능(예: 근접전(도검))이 기능 표에 없을 땐 자동으로 생기고, 판정치가 그 기능을 따라가요.</li>
@@ -2826,8 +2825,13 @@ window.CocLive = (() => {
     }).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc || a.i - b.i).map(x => x.o);
     return { list, near: true };
   }
+  // 직업 칸 글자 = 직업 이름이자 검색어(2026-12-21 두 칸을 합침). 목록에서 고른 직업 이름 그대로면 거르지 않음(다른 직업도 바로 고르게)
+  function occQuery() {
+    const o = OCC_BY_KEY[C.occ], v = $("f-job").value;
+    return o && [o.name, o.key].some(x => norm(x) === norm(v)) ? "" : v;
+  }
   function fillOccSelect() {
-    const sel = $("f-occ"), f = occFilter($("occSearch").value), cur = OCC_BY_KEY[C.occ] || null;
+    const sel = $("f-occ"), f = occFilter(occQuery()), cur = OCC_BY_KEY[C.occ] || null;
     const hits = f.list.length;
     let list;
     if (f.list === D7.occupations) list = f.list;
@@ -2837,6 +2841,8 @@ window.CocLive = (() => {
     sel.replaceChildren(Object.assign(document.createElement("option"), { value: "", textContent: head }));
     list.forEach(o => sel.appendChild(Object.assign(document.createElement("option"), { value: o.key, textContent: occText(o) })));
     sel.value = cur ? C.occ : "";
+    // 직접 입력이면 목록 칸은 이미지·보기 전용에서 뺌(직업 칸 글자만 남게)
+    if (cur) sel.removeAttribute("data-html2canvas-ignore"); else sel.setAttribute("data-html2canvas-ignore", "");
   }
   function paintFormulaSelect() {
     const jf = $("f-jobf"), cur = currentFormula();
@@ -3292,8 +3298,6 @@ window.CocLive = (() => {
       const [a, b] = el.dataset.bind.split(".");
       el.value = (C[a] && C[a][b]) || "";
     });
-    // 직접 입력 직업이면 검색 칸에 직업 이름을 넣어 비슷한 직업이 보이게, 목록에서 고른 직업이면 비움
-    $("occSearch").value = OCC_BY_KEY[C.occ] ? "" : C.prof.job || "";
     fillOccSelect();
     paintImage();
     $("ccObs").checked = !!C.ccObs;
@@ -3339,22 +3343,17 @@ window.CocLive = (() => {
     applyOccFixed();
     dropJobPoints();
     buildExtra();
-    // 검색 칸에 친 글자(「기」·「[현대]」)가 그대로 직업 이름이 돼 있고 고른 직업에 그 글자가 들어 있으면 직업 이름으로 바꿈.
+    // 직업 칸에 친 글자(「기」·「[현대]」)가 고른 직업에 들어 있으면 검색어였던 것 → 직업 이름으로 바꿈.
     // 「정신과 의사 겸 의사」처럼 따로 쓴 이름은 비슷한 직업을 골라도 그대로 둠
-    const typed = norm($("occSearch").value).toLowerCase();
-    const fromSearch = !!(next && typed && norm(C.prof.job).toLowerCase() === typed && norm(occText(next)).toLowerCase().includes(typed));
+    const typed = norm(C.prof.job).toLowerCase();
+    const fromSearch = !!(next && typed && norm(occText(next)).toLowerCase().includes(typed));
     if (next && (!C.prof.job || (prev && C.prof.job === prev.name) || fromSearch)) { C.prof.job = next.name; $("f-job").value = next.name; }
+    fillOccSelect();
     saveSoon();
     refresh();
   });
-  // 직업 검색 칸 ⇄ 직업 이름 칸(사용자 요청 2026-12-21): 목록에서 안 고른(직접 입력) 동안엔 검색 칸에 쓴 글자가 직업 이름이 되고,
-  // 직업 이름 칸에 쓰면 검색 칸에도 들어가서 목록이 비슷한 직업으로 좁혀짐
-  $("occSearch").addEventListener("input", () => {
-    if (!C) return;
-    if (!OCC_BY_KEY[C.occ]) { $("f-job").value = $("occSearch").value; C.prof.job = $("f-job").value; saveSoon(); }
-    fillOccSelect();
-  });
-  $("f-job").addEventListener("input", () => { if (!C) return; $("occSearch").value = $("f-job").value; fillOccSelect(); });
+  // 직업 칸에 쓰면(저장은 data-bind) 아래 목록이 그 글자가 든 직업, 없으면 비슷한 직업으로 좁혀짐
+  $("f-job").addEventListener("input", () => { if (C) fillOccSelect(); });
   $("moneyEra").addEventListener("change", () => { C.moneyEra = $("moneyEra").value; saveSoon(); refresh(); });
   $("ageLabel").replaceChildren(noteLabel("나이", "age"));
   ["serious", "dying", "uncon"].forEach(k => $("mad-" + k).addEventListener("change", () => { C.mad[k] = $("mad-" + k).checked; saveSoon(); }));
@@ -4580,7 +4579,6 @@ window.CocLive = (() => {
     $("shotFigure").hidden = true;
     document.querySelectorAll("[data-bind]").forEach(el => { const [a, b] = el.dataset.bind.split("."); el.value = (C[a] && C[a][b]) || ""; });
     if (typeof JOB_FORMULAS !== "undefined") { const jf = $("f-jobf"); jf.innerHTML = JOB_FORMULAS.map(f => '<option value="' + f.id + '">' + f.label + "</option>").join(""); jf.value = C.jobFormula; }
-    $("occSearch").value = "";
     if (typeof fillOccSelect === "function") fillOccSelect();
     if (typeof paintImage === "function") paintImage();
     animateOk = false;
