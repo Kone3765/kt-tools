@@ -5318,6 +5318,56 @@ window.CocLive = (() => {
     C.snap = snapOf();
     return "";
   }
+  // 성장 체크를 넣은 뒤 묻는 창(2026-12-21 사용자 요청 「이성·행운 증가나 감소가 있는지 질문 팝업」 → 「-5 같은 건 힘드니 현재 이성치·행운치를 넣게」).
+  // 칸엔 시트의 지금 값이 미리 들어 있고, 시나리오 끝난 뒤 값으로 고치면 시트 현재 값을 바꾸고 그 시나리오 기록에 「SAN」「행운」 줄(75 → 68 (−7))로 남김.
+  // 비교 기준(snap)도 옮겨서 「변경 저장」이 또 세지 않게. 6판은 행운이 정신력×5라 따로 바뀌는 현재 값이 없어서 이성만
+  function scenStatusDialog() {
+    let d = $("svDlg");
+    if (d) return d;
+    d = document.createElement("dialog");
+    d.className = "dlg";
+    d.id = "svDlg";
+    d.setAttribute("aria-labelledby", "svTitle");
+    d.innerHTML = '<h2 id="svTitle"></h2><p id="svNote"></p>' +
+      '<div class="field"><label for="svSan">지금 이성 <small id="svSanNow"></small></label><input class="fi" id="svSan" type="number" inputmode="numeric" min="0" max="99" autocomplete="off"></div>' +
+      '<div class="field" id="svLukRow"><label for="svLuk">지금 행운 <small id="svLukNow"></small></label><input class="fi" id="svLuk" type="number" inputmode="numeric" min="0" max="99" autocomplete="off"></div>' +
+      '<p class="dlg-err" id="svErr" hidden></p><div class="dlg-actions"><button type="button" class="btn" id="svNo">그대로예요</button><button type="button" class="btn primary" id="svOk">반영하기</button></div>';
+    document.body.appendChild(d);
+    return d;
+  }
+  function scenAskStatus(sc) {
+    return new Promise(res => {
+      const d = scenStatusDialog(), dv = derived(), hasLuk = liveED === "7";
+      const san0 = curOr(C.cur.san, dv.san), luk0 = hasLuk ? curOr(C.cur.luk, dv.luck) : null, sanMax = dv.sanmax == null ? 99 : dv.sanmax;
+      $("svTitle").textContent = "「" + sc.title + "」 이후 이성" + (hasLuk ? "·행운" : "") + "은 얼마예요?";
+      $("svNote").textContent = "코코포리아에 있는 지금 이성" + (hasLuk ? "·행운" : "") + " 값을 적어 주세요. 시트 값과 다르면 시트도 바뀌고, 얼마나 바뀌었는지 이 시나리오 기록에 남아요.";
+      $("svSanNow").textContent = "(시트 " + (san0 == null ? "–" : san0) + " · 최대 " + sanMax + ")";
+      $("svLukRow").hidden = !hasLuk;
+      $("svLukNow").textContent = hasLuk ? "(시트 " + (luk0 == null ? "–" : luk0) + ")" : "";
+      $("svSan").value = san0 == null ? "" : String(san0);
+      $("svSan").max = String(sanMax);
+      $("svLuk").value = luk0 == null ? "" : String(luk0);
+      $("svErr").hidden = true;
+      // 빈칸이면 그대로, 아니면 0~최대 정수
+      const num = (t, max) => { t = String(t == null ? "" : t).trim(); if (!t) return null; return /^\d{1,2}$/.test(t) && +t <= max ? +t : NaN; };
+      const err = m => { $("svErr").textContent = m; $("svErr").hidden = false; };
+      const done = v => { if (d.open) d.close(); res(v); };
+      $("svNo").onclick = () => done([]);
+      d.oncancel = e => { e.preventDefault(); done([]); };
+      $("svOk").onclick = () => {
+        const vs = num($("svSan").value, sanMax), vl = hasLuk ? num($("svLuk").value, 99) : null;
+        if (Number.isNaN(vs)) { err("이성은 0~" + sanMax + " 사이 숫자로 적어 주세요."); $("svSan").focus(); return; }
+        if (Number.isNaN(vl)) { err("행운은 0~99 사이 숫자로 적어 주세요."); $("svLuk").focus(); return; }
+        const rows = [];
+        if (vs != null && san0 != null && vs !== san0) { C.cur.san = vs; if (C.snap) C.snap.san = vs; rows.push({ k: "SAN", v: [san0 + " → " + vs + " (" + signed(vs - san0) + ")"] }); }
+        if (vl != null && luk0 != null && vl !== luk0) { C.cur.luk = vl; if (C.snap) C.snap.luk = vl; rows.push({ k: "행운", v: [luk0 + " → " + vl + " (" + signed(vl - luk0) + ")"] }); }
+        done(rows);
+      };
+      d.showModal();
+      $("svSan").focus();
+      $("svSan").select();
+    });
+  }
   function scenLogDialog() {
     let d = $("slDlg");
     if (d) return d;
@@ -5451,7 +5501,10 @@ window.CocLive = (() => {
         sc.logs = (Array.isArray(sc.logs) ? sc.logs : []).concat({ at: Date.now(), name: String(file.name).slice(0, 80), h: hash, n: labels.length }).slice(-20);
         saveNow();
         openChar(C.id);
-        setStatus((locked ? "능력치를 확정했어요. " : "") + "「" + sc.title + "」" + (same ? "에 더해서 " : "에 ") + "성장 체크를 넣었어요: " + labels.join(", ") + ". 성장 판정은 코코포리아에서 굴리고, 오른 수치를 적은 뒤 「변경 저장」을 누르세요.");
+        const rows = await scenAskStatus(sc); // 이성·행운이 바뀌었는지 물음
+        if (rows.length) { sc.changes = scenMergeChanges(sc.changes, rows); saveNow(); openChar(C.id); }
+        setStatus((locked ? "능력치를 확정했어요. " : "") + "「" + sc.title + "」" + (same ? "에 더해서 " : "에 ") + "성장 체크를 넣었어요: " + labels.join(", ") + "." +
+          (rows.length ? " " + rows.map(r => (r.k === "SAN" ? "이성" : r.k) + " " + r.v[0]).join(", ") + "도 반영했어요." : "") + " 성장 판정은 코코포리아에서 굴리고, 오른 수치를 적은 뒤 「변경 저장」을 누르세요.");
       });
       d.showModal();
     }, () => setStatus("파일을 읽지 못했어요.", true));
