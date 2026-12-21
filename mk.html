@@ -68,6 +68,7 @@ h1 { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: c
 .defbox { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; }
 .defbox .deft { font-size: 14.5px; }
 .defbox p { margin: 0; }
+.fi.blk { width: auto; min-width: 15em; }
 .swapn { display: inline-flex; align-items: center; gap: 6px; }
 .swapn[hidden] { display: none; }
 .swaph { flex-basis: 100%; }
@@ -146,6 +147,8 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
       <input class="fi num" id="maxRoll" type="number" inputmode="numeric" min="0" max="99" placeholder="제한 없음">
       <span class="hint">회 — 일괄 굴리기에서 넘기면 「더 굴릴까요?」 확인 창이 떠요(굴린 횟수는 그대로 남아요)</span>
     </div>
+    <div class="hrow" id="rowBlk"><label class="lbl" for="blocks">굴림 구간 <small>(일괄 굴리기)</small></label><input class="fi blk" id="blocks" autocomplete="off" placeholder="예: 3,3,3 또는 6,3 — 비우면 안 씀">
+      <span class="hint swaph" id="blkHint"></span></div>
     <div class="hrow" id="row7"><label class="chk"><input type="checkbox" id="noAge"> 나이 보정 없음 <span class="hint">(나이를 적어도 특성치를 깎거나 교육 향상 판정을 하지 않아요)</span></label></div>
     <div class="hrow" id="row6"><label class="lbl" for="jobf">직업 기능 포인트</label><select class="sel" id="jobf"></select></div>
     <div class="hrow"><label class="lbl" for="swapK">능력치 교환</label><select class="sel" id="swapK"><option value="">교환 없음</option><option value="1">같은 다이스끼리만</option><option value="2">모든 다이스끼리</option><option value="3">모든 다이스끼리 (단 다이스 최소치 이상)</option></select>
@@ -317,6 +320,9 @@ window.CocLive = (() => {
   // u = 시트의 마지막 수정 시각(updatedAt). 서버에 더 새 u가 있으면(같은 브라우저의 다른 탭에서 고침) 안 덮어씀 — 규칙도 더 옛 u는 거절
   const last = new Map(), known = new Map();
   const strip = (k, v) => (k === "_row" ? undefined : v);
+  // 키퍼가 「탁에서 빼기」(2026-12-21 사용자 요청: 플레이어 시트는 남기고 그 세션에서만 나가게) —
+  // c/<탁>/<uid>/<캐릭터>를 u = KICK_U 인 빈 표시로 덮음. 규칙상 u는 줄어들 수 없어서 플레이어 시트가 다시 못 올리고, 시트는 이 표시를 보고 연동을 끊음
+  const KICK_U = 9007199254740000;
   async function pushChar(t, app, c) {
     if (!T_RE.test(t) || !c || !c.id) return false;
     const img = (c.prof && c.prof.img) || "";
@@ -329,6 +335,7 @@ window.CocLive = (() => {
       const ref = D.ref(db, "c/" + t + "/" + uid + "/" + c.id);
       const u = Number(c.updatedAt) || 0;
       if (!known.has(key)) known.set(key, Number((await D.get(D.child(ref, "u"))).val()) || 0);
+      if (known.get(key) >= KICK_U) { last.delete(key); return "kicked"; }
       if (known.get(key) > u) return "stale";
       const upd = { d, u, at: D.serverTimestamp() };
       if (prev.img !== img) upd.img = img;
@@ -341,6 +348,8 @@ window.CocLive = (() => {
       if (/permission/i.test(String(e && (e.code || e.message)))) {
         try { const { D, db } = await init(); if ((await D.get(D.ref(db, "x/" + t))).val() === true) throw new Error("TABLE_CLOSED"); }
         catch (e2) { if (/TABLE_CLOSED/.test(e2.message)) throw e2; }
+        // 열어 둔 동안 키퍼가 뺐으면(서버 u가 묘비) → 「kicked」
+        try { const { D, db, uid } = await init(); const su = Number((await D.get(D.ref(db, "c/" + t + "/" + uid + "/" + c.id + "/u"))).val()) || 0; if (su >= KICK_U) { known.set(key, su); return "kicked"; } } catch (e3) {}
       }
       throw e;
     }
@@ -359,6 +368,21 @@ window.CocLive = (() => {
       out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: String(o.app || ""), c: o.c });
     });
     return out;
+  }
+  // 키퍼: 탁에서 빼기(플레이어 시트는 그대로, 그 탁으로만 안 올라옴) — 플레이어 보드 자료도 지움
+  async function kickChar(t, uid, cid) {
+    const { D, db } = await init();
+    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries([...Object.keys(shareNodes(cid, {}, 0)), ...Object.keys(picNodes(cid, "", 0))].map(k => [k, null]))); } catch (e) {}
+    await D.set(D.ref(db, "c/" + t + "/" + uid + "/" + cid), { d: JSON.stringify({ kick: 1 }), u: KICK_U, at: D.serverTimestamp() });
+  }
+  // 플레이어가 링크로 다시 참가: 내 자리에 묘비가 있으면 지움(내 자리는 내가 지울 수 있음)
+  async function clearKick(t, cid) {
+    const { D, db, uid } = await init();
+    const ref = D.ref(db, "c/" + t + "/" + uid + "/" + cid), key = t + "/" + cid;
+    const su = Number((await D.get(D.child(ref, "u"))).val()) || 0;
+    if (su >= KICK_U) await D.remove(ref);
+    known.delete(key);
+    last.delete(key);
   }
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
@@ -494,12 +518,26 @@ window.CocLive = (() => {
   }
   // 키퍼: 「탁 전체 확정」(2026-12-21 사용자 요청) — 성장 체크와 같은 자리(g/<탁>/<캐릭터>)에 lk만 더함(서버 규칙을 새로 안 올려도 됨).
   // 자리가 비어 있으면 빈 성장 체크(s "[]" — 플레이어 시트는 무시)와 같이 만듦
+  // 키퍼: 보냈던 추천 기능 고치기(2026-12-21 사용자 요청) — 같은 자리에 rc만 더함
+  async function sendRec(t, cid, title, skills) {
+    const { D, db } = await init();
+    const r = D.ref(db, "g/" + t + "/" + cid), rc = { id: rid(10), at: D.serverTimestamp(), title: String(title || "").slice(0, 80), s: JSON.stringify(skills) };
+    const cur = (await D.get(r)).val();
+    if (cur && cur.id && typeof cur.s === "string") await D.update(r, { rc });
+    else await D.set(r, { id: rid(10), at: D.serverTimestamp(), title: "", s: "[]", rc });
+  }
   async function sendLock(t, cid) {
     const { D, db } = await init();
     const r = D.ref(db, "g/" + t + "/" + cid), lk = { id: rid(10), at: D.serverTimestamp() };
     const cur = (await D.get(r)).val();
     if (cur && cur.id && typeof cur.s === "string") await D.update(r, { lk });
     else await D.set(r, { id: rid(10), at: D.serverTimestamp(), title: "", s: "[]", lk });
+  }
+  function liveRc(x) {
+    if (!x || !x.id) return null;
+    let s = null;
+    try { s = JSON.parse(x.s); } catch (e) {}
+    return Array.isArray(s) ? { id: String(x.id), at: Number(x.at) || 0, title: String(x.title || ""), skills: s.map(String).slice(0, 80) } : null;
   }
   // 플레이어: 내 시트에 온 성장 체크 지켜보기. cb({id, at, title, skills} | null)
   function watchGrow(t, cid, cb, onErr) {
@@ -510,7 +548,7 @@ window.CocLive = (() => {
         const v = snap.val();
         let s = null;
         try { s = v && JSON.parse(v.s); } catch (e) {}
-        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String), lk: v.lk && v.lk.id ? { id: String(v.lk.id), at: Number(v.lk.at) || 0 } : null } : null);
+        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String), lk: v.lk && v.lk.id ? { id: String(v.lk.id), at: Number(v.lk.at) || 0 } : null, rc: liveRc(v.rc) } : null);
       }, e => onErr && onErr(why(e)));
     }, e => onErr && onErr(why(e)));
     return () => { dead = true; if (off) off(); };
@@ -662,7 +700,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, kickChar, clearKick, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, watchBackup };
 })();
 </script>
@@ -677,7 +715,7 @@ window.CocLive = (() => {
   const $ = id => document.getElementById(id);
   const KEY = "coc-mklink-v1";
   const LIMIT = 128; // claude.ai가 시트 iframe에 넘겨 주는 # 뒤 길이(2026-10 실측: 128 통과, 140 버림)
-  const st = { ed: "6", mode: "a", title: "", memo: "", maxRoll: "", noAge: false, jobf: "", swapK: "", swapN: "", obs: false, share: false, picks: { "6": new Set(), "7": new Set() }, specs: { "6": [], "7": [] }, live: null };
+  const st = { ed: "6", mode: "a", title: "", memo: "", maxRoll: "", noAge: false, jobf: "", swapK: "", swapN: "", blocks: "", obs: false, share: false, picks: { "6": new Set(), "7": new Set() }, specs: { "6": [], "7": [] }, live: null };
   try {
     const s0 = JSON.parse(localStorage.getItem(KEY) || "null");
     if (s0 && typeof s0 === "object") {
@@ -689,6 +727,7 @@ window.CocLive = (() => {
       st.obs = !!s0.obs; st.share = !!s0.share;
       st.swapK = /^[123]$/.test(String(s0.swapK || "")) ? String(s0.swapK) : "";
       st.swapN = /^\d{1,2}$/.test(String(s0.swapN || "")) ? String(s0.swapN) : "";
+      st.blocks = String(s0.blocks || "").slice(0, 40);
       if (s0.live && LIVE && LIVE.T_RE.test(s0.live.t) && LIVE.K_RE.test(s0.live.k)) st.live = { t: s0.live.t, k: s0.live.k };
       ["6", "7"].forEach(e => {
         (Array.isArray(s0.picks && s0.picks[e]) ? s0.picks[e] : []).forEach(i => { if (Number.isInteger(i) && i >= 0 && i < MK[e].n) st.picks[e].add(i); });
@@ -696,7 +735,7 @@ window.CocLive = (() => {
       });
     }
   } catch (e) {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ed: st.ed, mode: st.mode, title: st.title, memo: st.memo, maxRoll: st.maxRoll, noAge: st.noAge, jobf: st.jobf, swapK: st.swapK, swapN: st.swapN, obs: st.obs, share: st.share, picks: { "6": [...st.picks["6"]], "7": [...st.picks["7"]] }, specs: st.specs, live: st.live })); } catch (e) {} };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ed: st.ed, mode: st.mode, title: st.title, memo: st.memo, maxRoll: st.maxRoll, noAge: st.noAge, jobf: st.jobf, swapK: st.swapK, swapN: st.swapN, blocks: st.blocks, obs: st.obs, share: st.share, picks: { "6": [...st.picks["6"]], "7": [...st.picks["7"]] }, specs: st.specs, live: st.live })); } catch (e) {} };
 
   const b64u = bytes => { let s = ""; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
   const live = () => (LIVE && st.live ? st.live : null);
@@ -720,7 +759,7 @@ window.CocLive = (() => {
       segs[1] = b64u(Uint8Array.from(out));
     }
     const mr = parseInt(st.maxRoll, 10);
-    segs[2] = (mr > 0 ? "r" + Math.min(mr, 99) : "") + (st.ed === "7" && st.noAge ? "n" : "") + (st.ed === "6" && st.jobf !== "" ? "j" + st.jobf : "") + (st.obs ? "o" : "") + swapTok();
+    segs[2] = (blkTok() || (mr > 0 ? "r" + Math.min(mr, 99) : "")) + (st.ed === "7" && st.noAge ? "n" : "") + (st.ed === "6" && st.jobf !== "" ? "j" + st.jobf : "") + (st.obs ? "o" : "") + swapTok();
     const lv = live();
     if (lv) segs[3] = tableTitle() ? b64u(new TextEncoder().encode(tableTitle())) : "";
     while (segs.length && !segs[segs.length - 1]) segs.pop();
@@ -778,6 +817,26 @@ window.CocLive = (() => {
   const famLabel = (fi, text) => { const n = MK[st.ed].fams[fi].name; return /\)$/.test(n) ? n.slice(0, -1) + ": " + text + ")" : n + "(" + text + ")"; };
   const recLabels = () => [...st.picks[st.ed]].sort((a, b) => a - b).map(i => MK[st.ed].labels[i]).concat(st.specs[st.ed].map(x => famLabel(x.fi, x.text)));
   const modeName = () => (st.mode === "a" ? "일괄 굴리기" : "개별 굴리기");
+  // 굴림 구간 하우스룰(2026-12-21 사용자 요청: 「3회씩 3번」「6회 + 3회」) — 일괄 굴리기만. 링크엔 b<크기>-<크기>…
+  // 「3,3,3」「6, 3」「6+3」「3x3」(= 3회씩 3번) 모두 받음. 구간 1~30회, 9구간까지, 합계 99회까지
+  function blkParse(s) {
+    s = String(s || "").trim();
+    if (!s) return [];
+    const m = s.match(/^(\d{1,2})\s*[xX×*]\s*(\d)$/);
+    const out = m ? Array(+m[2]).fill(+m[1]) : (s.match(/\d+/g) || []).map(Number);
+    if (!out.length || out.length > 9 || out.some(x => x < 1 || x > 30) || out.reduce((a, b) => a + b, 0) > 99) return null;
+    return out;
+  }
+  const blkList = () => (st.mode === "a" ? blkParse(st.blocks) || [] : []);
+  const blkTok = () => (blkList().length ? "b" + blkList().join("-") : "");
+  function blkHint() {
+    const b = blkParse(st.blocks);
+    if (!String(st.blocks || "").trim()) return "";
+    if (!b) return "숫자를 쉼표로 적어 주세요(예: 3,3,3 / 6,3). 구간은 1~30회, 9구간까지예요.";
+    let s = 0;
+    const parts = b.map(x => { const a = s + 1; s += x; return a === s ? a + "회" : a + "~" + s + "회"; });
+    return (st.mode !== "a" ? "⚠ 개별 굴리기엔 적용되지 않아요(일괄 굴리기 전용). " : "") + parts.join(" / ") + " — 지금 구간 안에서만 고를 수 있고, 다음 구간을 굴리면 앞 구간 결과는 못 써요. 최대 " + s + "회(「특성치 굴림 최대」 대신).";
+  }
   // 능력치 교환 하우스룰(2026-12-21 사용자 요청): x<종류 1 같은 다이스 / 2 모든 다이스 / 3 모든 다이스·최소치 이상><최대 횟수, 없으면 제한 없음>
   const SWAP_NAME = { "1": "같은 다이스끼리만", "2": "모든 다이스끼리", "3": "모든 다이스끼리 (단 다이스 최소치 이상)" };
   const swapMax = () => { const n = parseInt(st.swapN, 10); return n > 0 ? Math.min(n, 99) : 0; };
@@ -793,7 +852,8 @@ window.CocLive = (() => {
   function houseItems() {
     const out = [];
     const mr = parseInt(st.maxRoll, 10);
-    if (mr > 0) out.push("특성치 " + (st.mode === "a" ? "일괄 " : "") + "굴림 최대 " + mr + "회");
+    if (blkList().length) out.push("일괄 굴림 구간 " + blkList().join("·") + "회 (다음 구간을 굴리면 앞 구간 결과는 못 씀, 최대 " + blkList().reduce((a, b) => a + b, 0) + "회)");
+    else if (mr > 0) out.push("특성치 " + (st.mode === "a" ? "일괄 " : "") + "굴림 최대 " + mr + "회");
     if (st.ed === "7" && st.noAge) out.push("나이 보정 없음");
     if (st.ed === "6" && st.jobf !== "") out.push("직업 기능 포인트 " + MK["6"].jobf[+st.jobf]);
     if (st.swapK) out.push("능력치 교환: " + SWAP_NAME[st.swapK] + " · " + (swapMax() ? "최대 " + swapMax() + "회" : "횟수 제한 없음"));
@@ -832,7 +892,7 @@ window.CocLive = (() => {
   // ===== 판별 기본 설정(2026-12-21 사용자 요청: 새 시나리오 링크를 저장해 둔 세팅으로 바로) =====
   // 굴리기 방식·하우스룰(특성치 굴림 최대·나이 보정·직업 포인트·능력치 교환)·그 밖의 메모·OBS 비표시만. 시나리오 이름·추천 기능·탁은 안 들어감
   const DEF_KEY = KEY + ":def";
-  const DEF_F = ["mode", "maxRoll", "noAge", "jobf", "swapK", "swapN", "memo", "obs"];
+  const DEF_F = ["mode", "maxRoll", "blocks", "noAge", "jobf", "swapK", "swapN", "memo", "obs"];
   let defs = {};
   try { const d0 = JSON.parse(localStorage.getItem(DEF_KEY) || "null"); if (d0 && typeof d0 === "object") defs = d0; } catch (e) {}
   let defTouched = false; // 페이지를 연 뒤 하우스룰 칸을 직접 고쳤으면, 늦게 도착한 계정 기본값으로 덮지 않음
@@ -841,6 +901,7 @@ window.CocLive = (() => {
   function defApply(v) {
     if (v.mode === "a" || v.mode === "e") st.mode = v.mode;
     st.maxRoll = /^\d{1,2}$/.test(String(v.maxRoll || "")) ? String(v.maxRoll) : "";
+    st.blocks = String(v.blocks || "").slice(0, 40);
     st.noAge = !!v.noAge;
     st.jobf = /^\d$/.test(String(v.jobf || "")) ? String(v.jobf) : "";
     st.swapK = /^[123]$/.test(String(v.swapK || "")) ? String(v.swapK) : "";
@@ -888,6 +949,11 @@ window.CocLive = (() => {
     return true;
   }
   function paintSwap() {
+    if (document.activeElement !== $("blocks")) $("blocks").value = st.blocks;
+    $("blkHint").textContent = blkHint();
+    $("blkHint").hidden = !$("blkHint").textContent;
+    $("maxRoll").disabled = !!blkList().length;
+    $("maxRoll").title = blkList().length ? "굴림 구간을 정하면 구간 합계가 최대 횟수예요" : "";
     $("swapK").value = st.swapK;
     if (document.activeElement !== $("swapN")) $("swapN").value = st.swapN;
     $("swapNW").hidden = !st.swapK;
@@ -1034,7 +1100,9 @@ window.CocLive = (() => {
     setStatus(st.ed + "판 기본 설정을 지웠어요.");
     defSync(true);
   });
-  ["maxRoll", "noAge", "jobf", "swapK", "swapN", "memo", "obs"].forEach(id => $(id).addEventListener("input", () => { defTouched = true; }));
+  ["maxRoll", "blocks", "noAge", "jobf", "swapK", "swapN", "memo", "obs"].forEach(id => $(id).addEventListener("input", () => { defTouched = true; }));
+  $("blocks").addEventListener("input", () => { st.blocks = $("blocks").value.slice(0, 40); save(); paintSwap(); paintOut(); });
+  $("blocks").addEventListener("blur", () => { const b = blkParse(st.blocks); if (b && b.length) { st.blocks = b.join(","); save(); paintSwap(); } });
   ["noAge", "jobf", "swapK", "obs"].forEach(id => $(id).addEventListener("change", () => { defTouched = true; }));
   $("swapK").addEventListener("change", () => { st.swapK = $("swapK").value; save(); paintSwap(); paintOut(); });
   $("swapN").addEventListener("input", () => { const v = parseInt($("swapN").value, 10); st.swapN = v > 0 ? String(Math.min(v, 99)) : ""; save(); paintSwap(); paintOut(); });

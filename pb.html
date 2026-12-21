@@ -257,6 +257,9 @@ window.CocLive = (() => {
   // u = 시트의 마지막 수정 시각(updatedAt). 서버에 더 새 u가 있으면(같은 브라우저의 다른 탭에서 고침) 안 덮어씀 — 규칙도 더 옛 u는 거절
   const last = new Map(), known = new Map();
   const strip = (k, v) => (k === "_row" ? undefined : v);
+  // 키퍼가 「탁에서 빼기」(2026-12-21 사용자 요청: 플레이어 시트는 남기고 그 세션에서만 나가게) —
+  // c/<탁>/<uid>/<캐릭터>를 u = KICK_U 인 빈 표시로 덮음. 규칙상 u는 줄어들 수 없어서 플레이어 시트가 다시 못 올리고, 시트는 이 표시를 보고 연동을 끊음
+  const KICK_U = 9007199254740000;
   async function pushChar(t, app, c) {
     if (!T_RE.test(t) || !c || !c.id) return false;
     const img = (c.prof && c.prof.img) || "";
@@ -269,6 +272,7 @@ window.CocLive = (() => {
       const ref = D.ref(db, "c/" + t + "/" + uid + "/" + c.id);
       const u = Number(c.updatedAt) || 0;
       if (!known.has(key)) known.set(key, Number((await D.get(D.child(ref, "u"))).val()) || 0);
+      if (known.get(key) >= KICK_U) { last.delete(key); return "kicked"; }
       if (known.get(key) > u) return "stale";
       const upd = { d, u, at: D.serverTimestamp() };
       if (prev.img !== img) upd.img = img;
@@ -281,6 +285,8 @@ window.CocLive = (() => {
       if (/permission/i.test(String(e && (e.code || e.message)))) {
         try { const { D, db } = await init(); if ((await D.get(D.ref(db, "x/" + t))).val() === true) throw new Error("TABLE_CLOSED"); }
         catch (e2) { if (/TABLE_CLOSED/.test(e2.message)) throw e2; }
+        // 열어 둔 동안 키퍼가 뺐으면(서버 u가 묘비) → 「kicked」
+        try { const { D, db, uid } = await init(); const su = Number((await D.get(D.ref(db, "c/" + t + "/" + uid + "/" + c.id + "/u"))).val()) || 0; if (su >= KICK_U) { known.set(key, su); return "kicked"; } } catch (e3) {}
       }
       throw e;
     }
@@ -299,6 +305,21 @@ window.CocLive = (() => {
       out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: String(o.app || ""), c: o.c });
     });
     return out;
+  }
+  // 키퍼: 탁에서 빼기(플레이어 시트는 그대로, 그 탁으로만 안 올라옴) — 플레이어 보드 자료도 지움
+  async function kickChar(t, uid, cid) {
+    const { D, db } = await init();
+    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries([...Object.keys(shareNodes(cid, {}, 0)), ...Object.keys(picNodes(cid, "", 0))].map(k => [k, null]))); } catch (e) {}
+    await D.set(D.ref(db, "c/" + t + "/" + uid + "/" + cid), { d: JSON.stringify({ kick: 1 }), u: KICK_U, at: D.serverTimestamp() });
+  }
+  // 플레이어가 링크로 다시 참가: 내 자리에 묘비가 있으면 지움(내 자리는 내가 지울 수 있음)
+  async function clearKick(t, cid) {
+    const { D, db, uid } = await init();
+    const ref = D.ref(db, "c/" + t + "/" + uid + "/" + cid), key = t + "/" + cid;
+    const su = Number((await D.get(D.child(ref, "u"))).val()) || 0;
+    if (su >= KICK_U) await D.remove(ref);
+    known.delete(key);
+    last.delete(key);
   }
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
@@ -434,12 +455,26 @@ window.CocLive = (() => {
   }
   // 키퍼: 「탁 전체 확정」(2026-12-21 사용자 요청) — 성장 체크와 같은 자리(g/<탁>/<캐릭터>)에 lk만 더함(서버 규칙을 새로 안 올려도 됨).
   // 자리가 비어 있으면 빈 성장 체크(s "[]" — 플레이어 시트는 무시)와 같이 만듦
+  // 키퍼: 보냈던 추천 기능 고치기(2026-12-21 사용자 요청) — 같은 자리에 rc만 더함
+  async function sendRec(t, cid, title, skills) {
+    const { D, db } = await init();
+    const r = D.ref(db, "g/" + t + "/" + cid), rc = { id: rid(10), at: D.serverTimestamp(), title: String(title || "").slice(0, 80), s: JSON.stringify(skills) };
+    const cur = (await D.get(r)).val();
+    if (cur && cur.id && typeof cur.s === "string") await D.update(r, { rc });
+    else await D.set(r, { id: rid(10), at: D.serverTimestamp(), title: "", s: "[]", rc });
+  }
   async function sendLock(t, cid) {
     const { D, db } = await init();
     const r = D.ref(db, "g/" + t + "/" + cid), lk = { id: rid(10), at: D.serverTimestamp() };
     const cur = (await D.get(r)).val();
     if (cur && cur.id && typeof cur.s === "string") await D.update(r, { lk });
     else await D.set(r, { id: rid(10), at: D.serverTimestamp(), title: "", s: "[]", lk });
+  }
+  function liveRc(x) {
+    if (!x || !x.id) return null;
+    let s = null;
+    try { s = JSON.parse(x.s); } catch (e) {}
+    return Array.isArray(s) ? { id: String(x.id), at: Number(x.at) || 0, title: String(x.title || ""), skills: s.map(String).slice(0, 80) } : null;
   }
   // 플레이어: 내 시트에 온 성장 체크 지켜보기. cb({id, at, title, skills} | null)
   function watchGrow(t, cid, cb, onErr) {
@@ -450,7 +485,7 @@ window.CocLive = (() => {
         const v = snap.val();
         let s = null;
         try { s = v && JSON.parse(v.s); } catch (e) {}
-        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String), lk: v.lk && v.lk.id ? { id: String(v.lk.id), at: Number(v.lk.at) || 0 } : null } : null);
+        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String), lk: v.lk && v.lk.id ? { id: String(v.lk.id), at: Number(v.lk.at) || 0 } : null, rc: liveRc(v.rc) } : null);
       }, e => onErr && onErr(why(e)));
     }, e => onErr && onErr(why(e)));
     return () => { dead = true; if (off) off(); };
@@ -602,7 +637,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, kickChar, clearKick, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, watchBackup };
 })();
 </script>

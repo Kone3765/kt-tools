@@ -508,6 +508,7 @@ html.viewmode .gl-item { cursor: default; }
 .hrow .hv { font-family: var(--font-num); font-size: 12.5px; flex: 1 1 16em; min-width: 0; }
 .hrow .hs { font-family: var(--font-num); color: var(--muted); white-space: nowrap; }
 .hrow.cur { background: var(--accent-soft); }
+.hrow .htag.dead { color: var(--muted); border-color: var(--line); }
 .hrow .htag { font-size: 11px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 .hist-note { padding: 6px 12px; font-size: 12px; color: var(--muted); }
 .modebar .mb-lock { background: rgb(255 255 255 / 0.18); border-radius: 5px; padding: 2px 8px; font-size: 13.5px; }
@@ -1095,6 +1096,9 @@ window.CocLive = (() => {
   // u = 시트의 마지막 수정 시각(updatedAt). 서버에 더 새 u가 있으면(같은 브라우저의 다른 탭에서 고침) 안 덮어씀 — 규칙도 더 옛 u는 거절
   const last = new Map(), known = new Map();
   const strip = (k, v) => (k === "_row" ? undefined : v);
+  // 키퍼가 「탁에서 빼기」(2026-12-21 사용자 요청: 플레이어 시트는 남기고 그 세션에서만 나가게) —
+  // c/<탁>/<uid>/<캐릭터>를 u = KICK_U 인 빈 표시로 덮음. 규칙상 u는 줄어들 수 없어서 플레이어 시트가 다시 못 올리고, 시트는 이 표시를 보고 연동을 끊음
+  const KICK_U = 9007199254740000;
   async function pushChar(t, app, c) {
     if (!T_RE.test(t) || !c || !c.id) return false;
     const img = (c.prof && c.prof.img) || "";
@@ -1107,6 +1111,7 @@ window.CocLive = (() => {
       const ref = D.ref(db, "c/" + t + "/" + uid + "/" + c.id);
       const u = Number(c.updatedAt) || 0;
       if (!known.has(key)) known.set(key, Number((await D.get(D.child(ref, "u"))).val()) || 0);
+      if (known.get(key) >= KICK_U) { last.delete(key); return "kicked"; }
       if (known.get(key) > u) return "stale";
       const upd = { d, u, at: D.serverTimestamp() };
       if (prev.img !== img) upd.img = img;
@@ -1119,6 +1124,8 @@ window.CocLive = (() => {
       if (/permission/i.test(String(e && (e.code || e.message)))) {
         try { const { D, db } = await init(); if ((await D.get(D.ref(db, "x/" + t))).val() === true) throw new Error("TABLE_CLOSED"); }
         catch (e2) { if (/TABLE_CLOSED/.test(e2.message)) throw e2; }
+        // 열어 둔 동안 키퍼가 뺐으면(서버 u가 묘비) → 「kicked」
+        try { const { D, db, uid } = await init(); const su = Number((await D.get(D.ref(db, "c/" + t + "/" + uid + "/" + c.id + "/u"))).val()) || 0; if (su >= KICK_U) { known.set(key, su); return "kicked"; } } catch (e3) {}
       }
       throw e;
     }
@@ -1137,6 +1144,21 @@ window.CocLive = (() => {
       out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: String(o.app || ""), c: o.c });
     });
     return out;
+  }
+  // 키퍼: 탁에서 빼기(플레이어 시트는 그대로, 그 탁으로만 안 올라옴) — 플레이어 보드 자료도 지움
+  async function kickChar(t, uid, cid) {
+    const { D, db } = await init();
+    try { await D.update(D.ref(db, "s/" + t + "/" + uid), Object.fromEntries([...Object.keys(shareNodes(cid, {}, 0)), ...Object.keys(picNodes(cid, "", 0))].map(k => [k, null]))); } catch (e) {}
+    await D.set(D.ref(db, "c/" + t + "/" + uid + "/" + cid), { d: JSON.stringify({ kick: 1 }), u: KICK_U, at: D.serverTimestamp() });
+  }
+  // 플레이어가 링크로 다시 참가: 내 자리에 묘비가 있으면 지움(내 자리는 내가 지울 수 있음)
+  async function clearKick(t, cid) {
+    const { D, db, uid } = await init();
+    const ref = D.ref(db, "c/" + t + "/" + uid + "/" + cid), key = t + "/" + cid;
+    const su = Number((await D.get(D.child(ref, "u"))).val()) || 0;
+    if (su >= KICK_U) await D.remove(ref);
+    known.delete(key);
+    last.delete(key);
   }
   // 키퍼가 보드에서 한 명 빼기 / 탁 데이터 전부 지우기
   async function dropChar(t, uid, cid) {
@@ -1272,12 +1294,26 @@ window.CocLive = (() => {
   }
   // 키퍼: 「탁 전체 확정」(2026-12-21 사용자 요청) — 성장 체크와 같은 자리(g/<탁>/<캐릭터>)에 lk만 더함(서버 규칙을 새로 안 올려도 됨).
   // 자리가 비어 있으면 빈 성장 체크(s "[]" — 플레이어 시트는 무시)와 같이 만듦
+  // 키퍼: 보냈던 추천 기능 고치기(2026-12-21 사용자 요청) — 같은 자리에 rc만 더함
+  async function sendRec(t, cid, title, skills) {
+    const { D, db } = await init();
+    const r = D.ref(db, "g/" + t + "/" + cid), rc = { id: rid(10), at: D.serverTimestamp(), title: String(title || "").slice(0, 80), s: JSON.stringify(skills) };
+    const cur = (await D.get(r)).val();
+    if (cur && cur.id && typeof cur.s === "string") await D.update(r, { rc });
+    else await D.set(r, { id: rid(10), at: D.serverTimestamp(), title: "", s: "[]", rc });
+  }
   async function sendLock(t, cid) {
     const { D, db } = await init();
     const r = D.ref(db, "g/" + t + "/" + cid), lk = { id: rid(10), at: D.serverTimestamp() };
     const cur = (await D.get(r)).val();
     if (cur && cur.id && typeof cur.s === "string") await D.update(r, { lk });
     else await D.set(r, { id: rid(10), at: D.serverTimestamp(), title: "", s: "[]", lk });
+  }
+  function liveRc(x) {
+    if (!x || !x.id) return null;
+    let s = null;
+    try { s = JSON.parse(x.s); } catch (e) {}
+    return Array.isArray(s) ? { id: String(x.id), at: Number(x.at) || 0, title: String(x.title || ""), skills: s.map(String).slice(0, 80) } : null;
   }
   // 플레이어: 내 시트에 온 성장 체크 지켜보기. cb({id, at, title, skills} | null)
   function watchGrow(t, cid, cb, onErr) {
@@ -1288,7 +1324,7 @@ window.CocLive = (() => {
         const v = snap.val();
         let s = null;
         try { s = v && JSON.parse(v.s); } catch (e) {}
-        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String), lk: v.lk && v.lk.id ? { id: String(v.lk.id), at: Number(v.lk.at) || 0 } : null } : null);
+        cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String), lk: v.lk && v.lk.id ? { id: String(v.lk.id), at: Number(v.lk.at) || 0 } : null, rc: liveRc(v.rc) } : null);
       }, e => onErr && onErr(why(e)));
     }, e => onErr && onErr(why(e)));
     return () => { dead = true; if (off) off(); };
@@ -1440,7 +1476,7 @@ window.CocLive = (() => {
   function onConn(cb) {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
-  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, kickChar, clearKick, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, watchBackup };
 })();
 </script>
@@ -1842,7 +1878,8 @@ window.CocLive = (() => {
     const roll = verifyRoll(c);
     const lock = !c.locked || c.locked.sig === lockSig(c);
     const swap = swapValid(c); // 능력치 교환이 하우스룰대로인지
-    return { ok: roll && lock && swap, roll, lock, swap };
+    const blk = blkValid(c); // 굴림 구간: 최대 횟수 안, 지금 구간 회차를 채택
+    return { ok: roll && lock && swap && blk, roll, lock, swap, blk };
   }
 
   // ===== 주사위 그리기·굴림 연출 (캐릭터 메이킹 다이스와 같음) =====
@@ -2074,8 +2111,9 @@ window.CocLive = (() => {
   async function rollAll() {
     if (busy || !C || C.locked) return;
     if (swapOn()) { setStatus("능력치를 바꿔 둔 상태예요. 다시 굴리려면 아래 「처음 값으로」를 먼저 누르세요.", true); return; }
+    if (!(await blkBeforeRoll())) return;
     const hmax = C.house && C.house.maxRoll;
-    if (hmax && C.mode === "all" && C.roll.count >= hmax && !(await askConfirm("키퍼 하우스룰: 최대 " + hmax + "회", "이미 " + C.roll.count + "회 굴렸어요. 그래도 더 굴릴까요? 굴린 횟수는 시트와 키퍼 보드에 그대로 남아요.", "더 굴리기", true))) return;
+    if (hmax && !blkOf(C) && C.mode === "all" && C.roll.count >= hmax && !(await askConfirm("키퍼 하우스룰: 최대 " + hmax + "회", "이미 " + C.roll.count + "회 굴렸어요. 그래도 더 굴릴까요? 굴린 횟수는 시트와 키퍼 보드에 그대로 남아요.", "더 굴리기", true))) return;
     if (busy || !C || C.locked) return;
     busy = true; lockUi();
     setStatus("");
@@ -2124,7 +2162,7 @@ window.CocLive = (() => {
       const lost = c.roll.lost || 0, pick = c.roll.pick || c.roll.count;
       (c.roll.hist || []).forEach((e, i) => {
         const n = lost + i + 1;
-        items.push({ n: n + "회", at: e.at, text: diceText(e.dice, KEYS9, e.f), sum: abilSum(e.dice, e.f), current: n === pick, tag: "채택", apply: () => adoptAll(n) });
+        items.push({ n: n + "회", at: e.at, text: diceText(e.dice, KEYS9, e.f), sum: abilSum(e.dice, e.f), current: n === pick, tag: "채택", dead: !blkCanPick(c, n), apply: () => adoptAll(n) });
       });
     } else {
       (c.ehist || []).forEach((e, i) => {
@@ -2139,7 +2177,8 @@ window.CocLive = (() => {
     row.className = "hrow" + (it.current ? " cur" : "");
     row.append(mkSpan("hn", it.n), mkSpan("ht", fmtTime(it.at) + (it.kind ? " · " + it.kind : "")), mkSpan("hv", it.text));
     if (it.sum != null) row.append(mkSpan("hs", "합 " + it.sum));
-    if (it.current) row.append(mkSpan("htag", it.tag));
+    if (it.dead && !it.current) row.append(mkSpan("htag dead", "지난 구간 · 못 씀"));
+    else if (it.current) row.append(mkSpan("htag", it.tag));
     else if (canApply && it.apply) {
       const b = document.createElement("button");
       b.type = "button";
@@ -2167,6 +2206,7 @@ window.CocLive = (() => {
   }
   function adoptAll(n) {
     if (busy || C.locked || C.mode !== "all" || swapOn()) return;
+    if (!blkCanPick(C, n)) { setStatus("키퍼 하우스룰(굴림 구간): 지난 구간 결과는 쓸 수 없어요.", true); return; }
     const e = C.roll.hist[n - (C.roll.lost || 0) - 1];
     if (!e) return;
     ROLL_ROWS.forEach(r => { const d = e.dice[r.key]; C.ab[r.key] = { v: rowValue(rowOf(e.f, r.key), d), dice: d.slice() }; });
@@ -3355,7 +3395,7 @@ window.CocLive = (() => {
   // 일괄 시트는 몇 회째 굴림인지가 시트·이미지·파일 이름·불러오기 안내에 다 나옴
   function rollCountText(c) {
     const n = c.roll.count, m = c.roll.pick || n;
-    return n + "회 굴림 중 " + m + "회째 채택";
+    return n + "회 굴림 중 " + m + "회째 채택" + (blkOf(c) ? " · " + blkText(c) : "");
   }
   const shortRoll = c => (c.mode === "all" ? (c.roll.count ? "일괄 " + c.roll.count + "회 중 " + (c.roll.pick || c.roll.count) + "회째" : "일괄") : "개별") + (c.locked ? " · 확정" : "");
   const rollTag = c => (c.mode === "all" ? (c.roll.count ? "일괄" + c.roll.count + "회중" + (c.roll.pick || c.roll.count) + "회째" : "일괄") : "개별") + (c.locked ? "-확정" : "");
@@ -4710,7 +4750,8 @@ window.CocLive = (() => {
     if (!box) return;
     if (!h) { box.hidden = true; return; }
     const items = [];
-    if (h.maxRoll) items.push("특성치 " + (C.mode === "all" ? "일괄 굴림 최대 " + h.maxRoll + "회 (지금 " + (C.roll.count || 0) + "회)" : "굴림 최대 " + h.maxRoll + "회"));
+    if (blkOf(C)) items.push("일괄 굴림 구간 " + blkRule(blkOf(C)) + " — 다음 구간을 굴리면 앞 구간 결과는 못 써요 (지금 " + blkText(C) + ")");
+    else if (h.maxRoll) items.push("특성치 " + (C.mode === "all" ? "일괄 굴림 최대 " + h.maxRoll + "회 (지금 " + (C.roll.count || 0) + "회)" : "굴림 최대 " + h.maxRoll + "회"));
     if (h.noAge) items.push("나이 보정 없음");
     if (swapRule(C)) items.push("능력치 교환: " + swapRuleText(swapRule(C)) + " (지금 " + swapList(C).length + "회)");
     if (h.jobf && typeof JOB_FORMULAS !== "undefined") { const f = JOB_FORMULAS.find(x => x.id === h.jobf); if (f) items.push("직업 기능 포인트 " + f.label); }
@@ -5051,6 +5092,8 @@ window.CocLive = (() => {
     if (/o/.test(t || "")) h.obs = true; // 키퍼가 링크에서 고른 「OBS 비표시」 기본값(하우스룰 띠엔 안 나옴, 플레이어가 끌 수 있음)
     const j = String(t || "").match(/j(\d)/);
     if (j && typeof JOB_FORMULAS !== "undefined" && JOB_FORMULAS[+j[1]]) h.jobf = JOB_FORMULAS[+j[1]].id;
+    const bk = String(t || "").match(/b(\d{1,2}(?:-\d{1,2}){0,8})/); // 굴림 구간(일괄): b3-3-3 = 3회씩 3번, b6-3 = 6회 + 3회
+    if (bk) { const a = bk[1].split("-").map(Number).filter(v => v > 0 && v <= 30); if (a.length) h.blocks = a; }
     const x = String(t || "").match(/x([123])(\d{0,2})/); // 능력치 교환(1 같은 다이스 / 2 모든 다이스 / 3 모든 다이스·최소치 이상) + 최대 횟수(없으면 제한 없음)
     if (x) h.swap = { k: +x[1], max: +x[2] || 0 };
     return Object.keys(h).length ? h : null;
@@ -5350,6 +5393,7 @@ window.CocLive = (() => {
         clearTimeout(slow);
         s.busy = false;
         if (sent !== false) s.err = ""; // false = 바뀐 게 없거나 같은 내용을 보내는 중(결과는 그쪽에서 표시)
+        if (sent === "kicked") { liveGotKicked(id, v); return; } // 키퍼가 이 탁에서 뺌(다시 참가하는 중이면 묘비를 지우고 다시 올림)
         if (sent === "stale") s.stale = true; // 같은 브라우저의 다른 탭이 더 새 내용을 올려 둠 → 이 탭의 옛 내용으로 안 덮어씀
         if (sent === true) s.stale = false;
         if (sent === true) s.at = Date.now();
@@ -5368,8 +5412,27 @@ window.CocLive = (() => {
       });
     });
   }
+  // ---- 키퍼가 「탁에서 빼기」 한 시트(2026-12-21): 연동만 끊고 시트는 그대로. 링크로 다시 참가하면 묘비를 지우고 다시 올림 ----
+  var KICK_KEY = STORE + ":kicked", liveRejoin = {};
+  function liveKickedMap() { try { return JSON.parse(localStorage.getItem(KICK_KEY) || "{}") || {}; } catch (e) { return {}; } }
+  function liveKickedSet(id, t) { const m = liveKickedMap(); if (t) m[id] = t; else delete m[id]; try { localStorage.setItem(KICK_KEY, JSON.stringify(m)); } catch (e) {} }
+  function liveGotKicked(id, v) {
+    if (liveRejoin[id] === v.t) { // 이 세션에서 직접 다시 참가함 → 묘비를 지우고 다시 올림
+      delete liveRejoin[id];
+      LIVE.clearKick(v.t, id).then(() => { liveKickedSet(id, null); livePushAll(); }, e => setStatus("다시 참가하지 못했어요 — " + LIVE.why(e), true));
+      return;
+    }
+    const c = book.chars[id];
+    liveStopGrow(id);
+    delete liveSent[id];
+    setLive(id, null);
+    liveKickedSet(id, v.t);
+    paintLive();
+    setStatus("키퍼가 " + (v.title ? "「" + v.title + "」 " : "") + "탁에서 「" + ((c && c.prof.name) || "이름 없음") + "」을(를) 뺐어요. 시트는 이 브라우저에 그대로 있고, 이제 그 탁 키퍼 보드에는 안 올라가요.", true);
+  }
   function liveConnect(c, t, title) {
     if (!LIVE || !c || !LIVE_T_RE.test(t)) return false;
+    liveRejoin[c.id] = t; // 직접 연결 = 키퍼가 뺐던 탁이어도 다시 참가
     const old = liveMap[c.id];
     setLive(c.id, { t, title: String(title || "").slice(0, 40) });
     if (old && old.t !== t) { liveStopGrow(c.id); liveStopShare(old.t); }
@@ -5621,8 +5684,9 @@ window.CocLive = (() => {
   const liveBoardLink = tb => liveSheetBase() + "#board." + tb.t + "." + tb.k + (tb.title ? "." + b64u(new TextEncoder().encode(tb.title)) : "");
   async function liveRemoveRow(e, c) {
     if (!LIVE || busy) return;
-    if (!(await askConfirm("「" + (c.prof.name || "이름 없음") + "」을(를) 이 탁에서 뺄까요?", "서버에서 지워요. 플레이어가 시트를 다시 고치면 다시 나타나요 — 아예 빼려면 플레이어에게 시트 위 「연동 멈추기」를 눌러 달라고 하세요.", "빼기", true))) return;
-    LIVE.dropChar(e.t, e.uid, e.cid).then(() => setStatus("탁에서 뺐어요."), err => setStatus("빼지 못했어요 — " + LIVE.why(err), true));
+    // 2026-12-21 사용자 요청: 지워도 플레이어의 캐릭터 시트는 그대로, 이 세션(탁)에서만 나가게
+    if (!(await askConfirm("「" + (c.prof.name || "이름 없음") + "」을(를) 이 탁에서 뺄까요?", "이 탁의 키퍼 보드·플레이어 보드에서 빠지고, 플레이어 시트도 이 탁과 연결이 끊겨 다시 올라오지 않아요. 플레이어 브라우저의 캐릭터 시트는 지워지지 않고 그대로 남아요. 플레이어가 메이킹 링크로 다시 참가하면(확인을 한 번 거쳐) 다시 들어와요.", "탁에서 빼기", true))) return;
+    LIVE.kickChar(e.t, e.uid, e.cid).then(() => setStatus("「" + (c.prof.name || "이름 없음") + "」을(를) 탁에서 뺐어요. 플레이어 시트는 그대로예요."), err => setStatus("빼지 못했어요 — " + LIVE.why(err), true));
   }
   const liveTitle = tb => (tb.title || "이름 없음") + (liveTables.some(x => x !== tb && x.title === tb.title) ? " (코드 " + tb.t.slice(0, 4) + ")" : "");
   function paintBoardViews() {
@@ -5670,6 +5734,8 @@ window.CocLive = (() => {
     });
     const name = "「" + (tb.title || "이름 없음") + "」";
     if (r.rows.length) { liveGrowInput(tb.t); btn("📜 세션 로그로 성장 체크", () => liveGrowPick(tb.t)); }
+    btn("＋ 시트 올리기 (KPC 등)", () => liveAddSheets(tb));
+    if (r.rows.length) btn("★ 추천 기능 고치기", () => liveRecEdit(tb, r));
     // 탁 전체 확정(2026-12-21 사용자 요청): 미확정 시트마다 확정 요청 → 열려 있는 시트는 바로, 닫힌 시트는 다음에 열 때 확정
     const unl = r.rows.filter(x => x.c && !x.c.locked);
     if (unl.length && !r.locked) btn("✔ 탁 전체 확정 (" + unl.length + ")", async () => {
@@ -5718,6 +5784,113 @@ window.CocLive = (() => {
     if (r.other) parts.push(mkSpan("", (liveED === "6" ? "7" : "6") + "판 캐릭터 " + r.other + "명은 " + (liveED === "6" ? "7" : "6") + "판 시트의 키퍼 보드에서 보여요."));
     bar.replaceChildren(...parts);
   }
+  // ---- 키퍼: 이 탁에 내 시트 올리기(KPC 등, 여러 장 — 2026-12-21 사용자 요청) ----
+  // 이 브라우저의 캐릭터를 골라 이 탁에 연결(플레이어가 링크로 들어온 것과 똑같이 실시간으로 올라감). 다른 탁에 있던 시트는 옮김(그 탁 보드엔 마지막 모습이 남음)
+  function liveAddSheets(tb) {
+    let d = $("asDlg");
+    if (!d) {
+      liveGrowStyle();
+      d = document.createElement("dialog");
+      d.className = "dlg wide";
+      d.id = "asDlg";
+      d.setAttribute("aria-labelledby", "asTitle");
+      d.innerHTML = '<h2 id="asTitle"></h2><p class="grow-note" id="asNote"></p><div class="grow-list" id="asList"></div>' +
+        '<div class="dlg-actions"><button type="button" class="btn" id="asCancel">취소</button><button type="button" class="btn" id="asNew">새 KPC 만들어 올리기</button><button type="button" class="btn primary" id="asOk">고른 시트 올리기</button></div>';
+      document.body.appendChild(d);
+    }
+    const name = "「" + (tb.title || "이름 없음") + "」";
+    const ids = book.order.filter(id => book.chars[id] && !bookIsBlank(id) && !(liveMap[id] && liveMap[id].t === tb.t && !liveMap[id].off));
+    $("asTitle").textContent = name + " 탁에 시트 올리기";
+    $("asNote").textContent = "이 브라우저의 " + liveED + "판 캐릭터를 이 탁 키퍼 보드에 올려요(KPC 여러 명도 돼요). 올린 시트는 고칠 때마다 보드에 바로 반영돼요. 다른 사람이 보낸 시트 파일은 먼저 시트의 「파일 불러오기」로 이 브라우저에 넣은 뒤 여기서 고르세요." + (ids.length ? "" : " 지금 올릴 수 있는 캐릭터가 없어요 — 「새 KPC 만들어 올리기」를 누르세요.");
+    const box = $("asList");
+    box.replaceChildren(...ids.map(id => {
+      const c = book.chars[id], lv = liveMap[id], lab = document.createElement("label");
+      lab.style.cssText = "display:flex;gap:8px;align-items:center;padding:4px 0;cursor:pointer";
+      const cb = Object.assign(document.createElement("input"), { type: "checkbox", value: id });
+      lab.append(cb, document.createTextNode((c.prof.name || "이름 없음") + (c.prof.job ? " · " + c.prof.job : "") + " · " + (c.mode === "all" ? "일괄" : "개별") + (c.locked ? " · 확정" : " · 미확정") + (lv && lv.t !== tb.t ? " · 지금 「" + (lv.title || "다른 탁") + "」 탁 → 옮겨요" : lv && lv.off ? " · 연동 멈춤 → 다시 연결" : "")));
+      return lab;
+    }));
+    $("asOk").disabled = !ids.length;
+    const done = () => { ["asCancel", "asNew", "asOk"].forEach(id => { $(id).onclick = null; }); d.oncancel = null; if (d.open) d.close(); };
+    $("asCancel").onclick = done;
+    d.oncancel = e => { e.preventDefault(); done(); };
+    $("asOk").onclick = () => {
+      const pick = [...box.querySelectorAll("input:checked")].map(x => x.value).filter(id => book.chars[id]);
+      if (!pick.length) { setStatus("올릴 시트를 골라 주세요.", true); return; }
+      done();
+      const moved = [];
+      pick.forEach(id => { const lv = liveMap[id]; if (lv && lv.t !== tb.t) { moved.push(lv.title || "다른 탁"); delete liveSent[id]; } liveConnect(book.chars[id], tb.t, tb.title); });
+      saveNow();
+      setStatus(pick.map(id => "「" + (book.chars[id].prof.name || "이름 없음") + "」").join(", ") + "을(를) " + name + " 탁에 올렸어요." + (moved.length ? " 옮긴 시트의 원래 탁(" + [...new Set(moved)].map(x => "「" + x + "」").join(", ") + ") 보드엔 지금까지의 모습이 남아요." : ""));
+    };
+    $("asNew").onclick = () => {
+      done();
+      const c = blankChar("each");
+      if (boardOpen) setBoard(false);
+      bookDropBlank();
+      addChar(c);
+      liveConnect(c, tb.t, tb.title);
+      setStatus("새 KPC 시트를 만들어 " + name + " 탁에 올렸어요. 이름·능력치를 채우면 키퍼 보드에 바로 반영돼요. (키퍼 보드는 오른쪽 위 「키퍼 보드」)");
+    };
+    d.showModal();
+  }
+  // ---- 키퍼: 보냈던 ★추천 기능 고치기(2026-12-21 사용자 요청) — 이 탁 시트 전부에 새 목록을 보냄(g/<탁>/<캐릭터>/rc) ----
+  async function liveRecEdit(tb, r) {
+    let d = $("reDlg");
+    if (!d) {
+      liveGrowStyle();
+      d = document.createElement("dialog");
+      d.className = "dlg wide";
+      d.id = "reDlg";
+      d.setAttribute("aria-labelledby", "reTitle");
+      d.innerHTML = '<h2 id="reTitle">★ 추천 기능 고치기</h2><p class="grow-note" id="reNote"></p>' +
+        '<div class="field"><label for="reName">시나리오 이름 <small>(플레이어 시트 추천 상자 제목)</small></label><input class="fi" id="reName" autocomplete="off"></div>' +
+        '<div class="rb-row" id="reChips" style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0"></div>' +
+        '<div class="field"><label for="reAdd">기능 더하기 <small>(목록에서 고르거나 직접 적기 — 예: 예술(사진))</small></label><div style="display:flex;gap:6px"><input class="fi" id="reAdd" list="reList" autocomplete="off"><button type="button" class="btn" id="reAddBtn">더하기</button></div><datalist id="reList"></datalist></div>' +
+        '<p class="dlg-err" id="reErr" hidden></p><div class="dlg-actions"><button type="button" class="btn" id="reCancel">취소</button><button type="button" class="btn primary" id="reSend">플레이어 시트에 보내기</button></div>';
+      document.body.appendChild(d);
+    }
+    // 지금 목록: 이 탁 시트들에 붙은 추천 중 가장 많은 것(같은 링크로 들어왔으면 다 같음)
+    const tally = new Map();
+    r.rows.forEach(x => { const rc = x.c.rec; if (rc && Array.isArray(rc.skills) && rc.skills.length) { const k = JSON.stringify([rc.title || "", rc.skills]); tally.set(k, (tally.get(k) || 0) + 1); } });
+    const top = [...tally].sort((a, b) => b[1] - a[1])[0];
+    const [title0, skills0] = top ? JSON.parse(top[0]) : [tb.title || "", []];
+    let list = skills0.slice();
+    const labels = new Set();
+    r.rows.slice(0, 6).forEach(x => liveSkillEntries(x.c).forEach(en => labels.add(en.label)));
+    $("reList").replaceChildren(...[...labels].sort((a, b) => a.localeCompare(b, "ko")).map(l => new Option(l)));
+    $("reName").value = title0;
+    $("reNote").textContent = "「" + (tb.title || "이름 없음") + "」 탁 시트 " + r.rows.length + "장에 보내요. 플레이어 시트가 열려 있으면 바로, 닫혀 있으면 다음에 열 때 ★가 바뀌어요." + (tally.size > 1 ? " (시트마다 추천이 달라서 가장 많은 것을 불러왔어요.)" : "") + " 나중에 링크로 들어오는 사람은 링크에 든 추천을 받으니, 필요하면 메이킹 링크도 새로 만들어 주세요.";
+    $("reErr").hidden = true;
+    const paint = () => {
+      $("reChips").replaceChildren(...(list.length ? list.map((l, i) => {
+        const b = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "★ " + l + "  ×", title: "빼기" });
+        b.addEventListener("click", () => { list.splice(i, 1); paint(); });
+        return b;
+      }) : [mkSpan("", "추천 기능이 없어요 — 이대로 보내면 플레이어 시트의 추천이 지워져요.")]));
+    };
+    const add = () => { const v = $("reAdd").value.trim(); if (!v) return; if (!list.some(x => liveNormSkill(x) === liveNormSkill(v))) list.push(v.slice(0, 40)); $("reAdd").value = ""; paint(); $("reAdd").focus(); };
+    paint();
+    return new Promise(res => {
+      const done = () => { ["reAddBtn", "reCancel", "reSend"].forEach(id => { $(id).onclick = null; }); $("reAdd").onkeydown = null; d.oncancel = null; if (d.open) d.close(); res(); };
+      $("reAddBtn").onclick = add;
+      $("reAdd").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+      $("reCancel").onclick = done;
+      d.oncancel = e => { e.preventDefault(); done(); };
+      $("reSend").onclick = async () => {
+        $("reSend").disabled = true;
+        const title = $("reName").value.trim();
+        const rs = await Promise.allSettled(r.rows.map(x => LIVE.sendRec(tb.t, x.e.cid, title, list)));
+        $("reSend").disabled = false;
+        const bad = rs.filter(x => x.status === "rejected");
+        if (bad.length === rs.length) { $("reErr").textContent = "보내지 못했어요 — " + LIVE.why(bad[0].reason); $("reErr").hidden = false; return; }
+        done();
+        setStatus("추천 기능을 " + (rs.length - bad.length) + "장에 보냈어요" + (bad.length ? "(" + bad.length + "장은 못 보냄)" : "") + ": " + (list.join(", ") || "추천 없음") + ".", !!bad.length);
+      };
+      d.showModal();
+      $("reAdd").focus();
+    });
+  }
   // 키퍼 보드 링크(#board.<탁>.<키>[.<탁 이름>])로 열기
   function liveBoardFromHash() {
     const m = location.hash.match(/^#board\.([A-Za-z0-9_-]{8,24})\.([A-Za-z0-9_-]{16,40})(?:\.([A-Za-z0-9_-]*))?$/);
@@ -5734,6 +5907,35 @@ window.CocLive = (() => {
     boardView = m[1];
     boardTab = "all";
     setBoard(true);
+    return true;
+  }
+
+  // ===== 굴림 구간 하우스룰(2026-12-21 사용자 요청: 「3회씩 3번」「6회 + 3회」) =====
+  // c.house.blocks = [3, 3, 3] — 일괄 굴리기만. 지금 구간(마지막 굴림이 든 구간) 회차만 채택, 다음 구간 첫 굴림 = 앞 구간 전부 못 씀, 합계 = 최대 횟수
+  function blkOf(c) { const b = c && c.mode === "all" && c.house && c.house.blocks; return Array.isArray(b) && b.length && b.every(x => Number.isInteger(x) && x > 0) ? b : null; }
+  function blkTotal(b) { return b.reduce((s, x) => s + x, 0); }
+  function blkIdx(b, n) { let e = 0; for (let i = 0; i < b.length; i++) { e += b[i]; if (n <= e) return i; } return b.length; } // 0부터, 넘치면 b.length
+  function blkRange(b, i) { const s = b.slice(0, i).reduce((t, x) => t + x, 0); return [s + 1, s + b[i]]; }
+  function blkCanPick(c, n) { const b = blkOf(c); return !b || blkIdx(b, n) === blkIdx(b, c.roll.count); }
+  function blkValid(c) { const b = blkOf(c); if (!b || !c.roll.count) return true; return c.roll.count <= blkTotal(b) && blkCanPick(c, c.roll.pick || c.roll.count); }
+  function blkRule(b) { return b.join("·") + "회(최대 " + blkTotal(b) + "회)"; }
+  function blkText(c) {
+    const b = blkOf(c);
+    if (!b) return "";
+    const i = Math.min(blkIdx(b, Math.max(1, c.roll.count)), b.length - 1), r = blkRange(b, i);
+    return (i + 1) + "구간(" + (r[0] === r[1] ? r[0] + "회" : r[0] + "~" + r[1] + "회") + ")";
+  }
+  // 일괄 굴리기 전: 다 썼으면 막고, 다음 구간으로 넘어가면 확인(true = 굴려도 됨)
+  async function blkBeforeRoll() {
+    const b = blkOf(C);
+    if (!b) return true;
+    const n = C.roll.count, tot = blkTotal(b);
+    if (n >= tot) { setStatus("키퍼 하우스룰: 굴림 구간 " + blkRule(b) + "를 다 썼어요. 지금 구간(" + blkText(C) + ") 결과 중에서 골라 확정하세요.", true); return false; }
+    const i = blkIdx(b, n + 1);
+    if (n > 0 && i !== blkIdx(b, n)) {
+      const r = blkRange(b, i);
+      return await askConfirm("다음 구간으로 넘어갈까요?", "키퍼 하우스룰 「굴림 구간 " + blkRule(b) + "」: " + (i + 1) + "구간(" + r[0] + "~" + r[1] + "회)을 굴리면 지금까지 굴린 1~" + n + "회 결과는 다시 못 써요.", "넘어가서 굴리기", true);
+    }
     return true;
   }
 
@@ -5989,9 +6191,12 @@ window.CocLive = (() => {
   }
   // 주소의 #mk… 를 지움: 새로 고침할 때마다 링크를 다시 연 걸로 치지 않게
   const mkDone = () => { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} };
-  function mkReopen(m, id) {
+  async function mkReopen(m, id) {
     if (boardOpen) setBoard(false);
     openChar(id);
+    // 키퍼가 이 탁에서 뺀 시트면 다시 참가할지 물어봄
+    const kicked = !!(m.t && liveKickedMap()[id] === m.t);
+    if (kicked && !(await askConfirm("키퍼가 이 탁에서 뺀 시트예요", "「" + (book.chars[id].prof.name || "이름 없음") + "」을(를) 이 탁에 다시 참가시킬까요? 「시트만 열기」를 누르면 키퍼 보드엔 안 올라가요.", "다시 참가", false, "시트만 열기"))) { mkDone(); setStatus("시트만 열었어요 — 키퍼 보드에는 안 올라가요."); return; }
     // 멈췄거나 연동이 빠졌던 시트면 다시 이어 줌(다른 탁으로 옮긴 시트는 그대로 둠)
     const back = !!(m.t && LIVE && !liveOf(id) && (!liveMap[id] || liveMap[id].t === m.t) && liveConnect(book.chars[id], m.t, m.title));
     mkDone();
@@ -6330,6 +6535,17 @@ window.CocLive = (() => {
     C.snap = snapOf();
     return "";
   }
+  // 키퍼가 보냈던 ★추천 기능을 고침(2026-12-21 사용자 요청) — 받은 것 하나만(c.recId), 시나리오를 마쳐 지운 뒤엔 같은 것을 다시 붙이지 않음
+  function liveGotRec(id, rc) {
+    const c = book.chars[id];
+    if (!c || c.recId === rc.id) return;
+    c.recId = rc.id;
+    c.rec = rc.skills.length ? { title: rc.title, note: "", skills: rc.skills } : null;
+    c.updatedAt = Date.now();
+    saveNow();
+    if (C === c) refresh();
+    setStatus("키퍼가 " + (rc.title ? "「" + rc.title + "」 " : "") + "추천 기능을 고쳤어요" + (c !== C ? "(" + (c.prof.name || "이름 없음") + ")" : "") + ": " + (rc.skills.length ? rc.skills.join(", ") : "추천 없음") + ".");
+  }
   function liveGotLock(id, lk) {
     const c = book.chars[id];
     if (!c || c.locked || viewMode) return;
@@ -6347,6 +6563,7 @@ window.CocLive = (() => {
   }
   function liveGotGrow(id, g) {
     const c = book.chars[id];
+    if (g && g.rc && c && !viewMode) liveGotRec(id, g.rc);
     if (g && g.lk && c && !viewMode) liveGotLock(id, g.lk);
     if (!g || !c || viewMode || !g.skills.length) return;
     c.growLogs = Array.isArray(c.growLogs) ? c.growLogs : [];
