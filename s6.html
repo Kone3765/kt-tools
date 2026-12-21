@@ -4235,6 +4235,7 @@ window.CocLive = (() => {
     const r = String(t || "").match(/r(\d{1,2})/);
     if (r && +r[1] > 0) h.maxRoll = +r[1];
     if (/n/.test(t || "")) h.noAge = true;
+    if (/o/.test(t || "")) h.obs = true; // 키퍼가 링크에서 고른 「OBS 비표시」 기본값(하우스룰 띠엔 안 나옴, 플레이어가 끌 수 있음)
     const j = String(t || "").match(/j(\d)/);
     if (j && typeof JOB_FORMULAS !== "undefined" && JOB_FORMULAS[+j[1]]) h.jobf = JOB_FORMULAS[+j[1]].id;
     return Object.keys(h).length ? h : null;
@@ -4265,7 +4266,11 @@ window.CocLive = (() => {
         }
       });
       if (labels.length) c.rec = { title: m.title, note: "", skills: labels };
-      if (house) { c.house = house; if (house.jobf) c.jobFormula = house.jobf; }
+      const obs = !!(house && house.obs);
+      if (house) delete house.obs;
+      const rules = !!(house && Object.keys(house).length);
+      if (rules) { c.house = house; if (house.jobf) c.jobFormula = house.jobf; }
+      if (obs) c.ccObs = true;
       c.mk = token;
       bookDropBlank();
       if (boardOpen) setBoard(false);
@@ -4274,7 +4279,7 @@ window.CocLive = (() => {
       mkDone();
       try { localStorage.setItem(STORE + ":mk", JSON.stringify({ token, id: c.id })); } catch (e) {}
       const live = !!m.t && liveConnect(c, m.t, m.title);
-      setStatus("키퍼의 메이킹 링크로 새 " + (mode === "all" ? "일괄 굴리기" : "개별 굴리기") + " 시트를 만들었어요" + (labels.length ? " (★추천 " + labels.length + "개)" : "") + (house ? " · 위쪽 「키퍼 하우스룰」을 확인하세요" : "") + "." + (mode === "all" ? " 「한꺼번에 굴리기」로 능력치를 정하세요." : "") +
+      setStatus("키퍼의 메이킹 링크로 새 " + (mode === "all" ? "일괄 굴리기" : "개별 굴리기") + " 시트를 만들었어요" + (labels.length ? " (★추천 " + labels.length + "개)" : "") + (rules ? " · 위쪽 「키퍼 하우스룰」을 확인하세요" : "") + "." + (mode === "all" ? " 「한꺼번에 굴리기」로 능력치를 정하세요." : "") +
         (live ? " 이 시트는 키퍼 보드에 실시간으로 올라가요." : m.t ? " (키퍼 보드 실시간 연동은 웹판 시트에서만 돼요 — 키퍼에게 웹판 링크를 받아 주세요.)" : ""));
     };
     if (m.t && LIVE) mkRecover(m, make); else make();

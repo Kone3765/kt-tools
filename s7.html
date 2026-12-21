@@ -3926,18 +3926,33 @@ window.CocLive = (() => {
       { label: "이동력", value: String(dv.mov == null ? 0 : dv.mov) }, { label: "체구", value: String(dv.build == null ? 0 : dv.build) },
       { label: "DB", value: dv.db == null ? "0" : String(dv.db).replace(/^\+/, "") }
     ]);
-    const lines = ["CC<={이성} 이성 판정", "CC<={행운} 행운"];
-    AB_DEF.forEach(r => lines.push("CC<={" + r.name + "} " + r.name + " 판정"));
-    lines.push("CC<={지능} 아이디어", "CC<={교육} 지식");
+    // 채팅 팔레트(2026-12-21 사용자 형식, 소문자 cc): 기본 판정 → 자주 쓰는 상태 명령 → 기능 → 전투(무기 판정·전투 기능·회피) → 무기 피해. 묶음 사이는 빈 줄
+    const basic = ["cc<={이성} 이성 판정", "cc<={행운} 행운"];
+    AB_DEF.forEach(r => basic.push("cc<={" + r.name + "} " + r.name + " 판정"));
+    basic.push("cc<={지능} 아이디어", "cc<={교육} 지식");
+    // 사용자가 준 글자 그대로
+    const cmds = [":체력-", ":마력-", ":이성-", ":행운-", ":체력+", ":마력+", ":이성+", ":행운+", ":체력=max 체력 최대치", ":마력=max 마력 최대치", ":이성.max={이성} 광기 업데이트"];
+    const COMBAT = new Set((SK_CATS.find(c => c.name === "전투 기능") || { skills: [] }).skills);
+    const skills = [], combat = [];
+    let dodge = "";
     SKILLS.forEach(s0 => {
-      const st = peekSkill(s0.id), t = skillTotal(s0);
-      if (t == null) return;
-      if (full || st.job || st.hobby || st.grow) lines.push("CC<=" + t + " " + skillLabel(s0));
-      dupsOf(s0.id).forEach(x => { if (full || x.job || x.hobby || x.grow) lines.push("CC<=" + extraTotal(x) + " " + extraLabel(x)); });
+      const st = peekSkill(s0.id), t = skillTotal(s0), fam = s0.skill || s0.name, out = COMBAT.has(fam) ? combat : skills;
+      if (t != null && fam === "회피") dodge = "cc<=" + t + " " + skillLabel(s0); // 회피는 투자 안 해도 늘 전투 묶음 맨 끝에
+      else if (t != null && (full || st.job || st.hobby || st.grow)) out.push("cc<=" + t + " " + skillLabel(s0));
+      dupsOf(s0.id).forEach(x => { if (full || x.job || x.hobby || x.grow) out.push("cc<=" + extraTotal(x) + " " + extraLabel(x)); });
     });
-    C.extra.filter(x => !x.dup && extraLabel(x)).forEach(x => { if (full || x.auto || x.job || x.hobby || x.grow) lines.push("CC<=" + extraTotal(x) + " " + extraLabel(x)); });
-    C.weapons.forEach(w => { const d = dmgCommand(w.dmg); if (w.name && d) lines.push(d + " " + w.name + " 피해"); });
-    return JSON.stringify({ kind: "character", data: { name: C.prof.name || "탐사자", memo: ccMemo(), initiative: ab("DEX"), status, params, commands: lines.join("\n") } });
+    C.extra.filter(x => !x.dup && extraLabel(x)).forEach(x => { if (full || x.auto || x.job || x.hobby || x.grow) skills.push("cc<=" + extraTotal(x) + " " + extraLabel(x)); });
+    // 무기: 판정 「cc<=70 마체테」, 피해 「1d8+{DB} 마체테피해」. 무기를 안 골랐거나 지웠어도 비무장은 늘 나옴
+    const ws = C.weapons.filter(w => w && String(w.name || "").trim());
+    const wl = ws.some(w => String(w.name).trim() === "비무장") ? ws : [{ name: "비무장", skill: "근접전|격투", judge: null, dmg: "1D3+피해 보너스" }].concat(ws);
+    const atk = [], dmg = [];
+    wl.forEach(w => {
+      const nm = String(w.name).trim(), j = weaponJudge(w), d = dmgCommand(w.dmg);
+      if (j != null) atk.push("cc<=" + j + " " + nm);
+      if (d) dmg.push(d + " " + nm + "피해");
+    });
+    const lines = [basic, cmds, skills, atk.concat(combat, dodge ? [dodge] : []), dmg].filter(g => g.length).map(g => g.join("\n"));
+    return JSON.stringify({ kind: "character", data: { name: C.prof.name || "탐사자", memo: ccMemo(), initiative: ab("DEX"), status, params, commands: lines.join("\n\n") } });
   }
   $("ccFull").addEventListener("click", () => C && copyText(ccfolia(true), "코코포리아 말(전체)을 복사했어요. 코코포리아 룸에서 Ctrl+V 하면 말이 생겨요."));
   $("ccObs").addEventListener("change", () => { if (!C) return; C.ccObs = $("ccObs").checked; saveSoon(); setStatus(C.ccObs ? "코코포리아 말 메모에 [비표시]를 넣어요." : "코코포리아 말 메모에서 [비표시]를 뺐어요."); });
@@ -4919,6 +4934,7 @@ window.CocLive = (() => {
     const r = String(t || "").match(/r(\d{1,2})/);
     if (r && +r[1] > 0) h.maxRoll = +r[1];
     if (/n/.test(t || "")) h.noAge = true;
+    if (/o/.test(t || "")) h.obs = true; // 키퍼가 링크에서 고른 「OBS 비표시」 기본값(하우스룰 띠엔 안 나옴, 플레이어가 끌 수 있음)
     const j = String(t || "").match(/j(\d)/);
     if (j && typeof JOB_FORMULAS !== "undefined" && JOB_FORMULAS[+j[1]]) h.jobf = JOB_FORMULAS[+j[1]].id;
     return Object.keys(h).length ? h : null;
@@ -4949,7 +4965,11 @@ window.CocLive = (() => {
         }
       });
       if (labels.length) c.rec = { title: m.title, note: "", skills: labels };
-      if (house) { c.house = house; if (house.jobf) c.jobFormula = house.jobf; }
+      const obs = !!(house && house.obs);
+      if (house) delete house.obs;
+      const rules = !!(house && Object.keys(house).length);
+      if (rules) { c.house = house; if (house.jobf) c.jobFormula = house.jobf; }
+      if (obs) c.ccObs = true;
       c.mk = token;
       bookDropBlank();
       if (boardOpen) setBoard(false);
@@ -4958,7 +4978,7 @@ window.CocLive = (() => {
       mkDone();
       try { localStorage.setItem(STORE + ":mk", JSON.stringify({ token, id: c.id })); } catch (e) {}
       const live = !!m.t && liveConnect(c, m.t, m.title);
-      setStatus("키퍼의 메이킹 링크로 새 " + (mode === "all" ? "일괄 굴리기" : "개별 굴리기") + " 시트를 만들었어요" + (labels.length ? " (★추천 " + labels.length + "개)" : "") + (house ? " · 위쪽 「키퍼 하우스룰」을 확인하세요" : "") + "." + (mode === "all" ? " 「한꺼번에 굴리기」로 능력치를 정하세요." : "") +
+      setStatus("키퍼의 메이킹 링크로 새 " + (mode === "all" ? "일괄 굴리기" : "개별 굴리기") + " 시트를 만들었어요" + (labels.length ? " (★추천 " + labels.length + "개)" : "") + (rules ? " · 위쪽 「키퍼 하우스룰」을 확인하세요" : "") + "." + (mode === "all" ? " 「한꺼번에 굴리기」로 능력치를 정하세요." : "") +
         (live ? " 이 시트는 키퍼 보드에 실시간으로 올라가요." : m.t ? " (키퍼 보드 실시간 연동은 웹판 시트에서만 돼요 — 키퍼에게 웹판 링크를 받아 주세요.)" : ""));
     };
     if (m.t && LIVE) mkRecover(m, make); else make();

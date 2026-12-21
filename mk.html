@@ -148,9 +148,11 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
   <section class="card out" aria-labelledby="h-out">
     <h2 id="h-out"><span class="step">4</span>플레이어에게 보낼 것</h2>
     <div class="field"><label for="title">시나리오 이름 <small id="titleNote">(메시지에만 들어가요)</small></label><input class="fi" id="title" autocomplete="off" placeholder="예: 밤새도록 고스트라이트"></div>
+    <div class="hrow"><label class="chk"><input type="checkbox" id="obs"> OBS 비표시 켠 채로 만들기 <span class="hint">(시트의 「OBS 비표시」가 체크된 채로 만들어져 코코포리아 말 메모에 [비표시]가 들어가요 — 플레이어가 시트에서 끌 수 있어요)</span></label></div>
     <div class="livebox" id="liveBox" hidden>
       <div class="hrow"><b class="lt">실시간 키퍼 보드</b><span class="lst" id="liveSt" role="status" aria-live="polite"></span></div>
       <p class="hint">이 링크로 만든 플레이어 시트는 모두 이 탁의 키퍼 보드에 실시간으로 모여요(플레이어가 고치면 바로 바뀜). 세션이 바뀌면 「새 탁 만들기」를 누르세요 — 이전 탁 보드는 그대로 남아요.</p>
+      <div class="hrow"><label class="chk"><input type="checkbox" id="pbOn"> 플레이어 보드 켜기 <span class="hint">(같은 탁 플레이어끼리 서로의 이미지·능력치·기능·무기·배경·메모를 봐요 — 은닉 탁이면 끄세요. 키퍼 보드에서도 바꿀 수 있어요)</span></label><span class="lst" id="pbSt" role="status" aria-live="polite"></span></div>
       <div class="actions">
         <a class="btn primary" id="liveOpen" href="#" target="_blank" rel="noopener">키퍼 보드 열기</a>
         <button type="button" class="btn" id="liveCopy">키퍼 보드 링크 복사</button>
@@ -616,7 +618,7 @@ window.CocLive = (() => {
   const $ = id => document.getElementById(id);
   const KEY = "coc-mklink-v1";
   const LIMIT = 128; // claude.ai가 시트 iframe에 넘겨 주는 # 뒤 길이(2026-10 실측: 128 통과, 140 버림)
-  const st = { ed: "6", mode: "a", title: "", memo: "", maxRoll: "", noAge: false, jobf: "", picks: { "6": new Set(), "7": new Set() }, specs: { "6": [], "7": [] }, live: null };
+  const st = { ed: "6", mode: "a", title: "", memo: "", maxRoll: "", noAge: false, jobf: "", obs: false, share: false, picks: { "6": new Set(), "7": new Set() }, specs: { "6": [], "7": [] }, live: null };
   try {
     const s0 = JSON.parse(localStorage.getItem(KEY) || "null");
     if (s0 && typeof s0 === "object") {
@@ -625,6 +627,7 @@ window.CocLive = (() => {
       st.title = String(s0.title || ""); st.memo = String(s0.memo || "");
       st.maxRoll = /^\d{1,2}$/.test(String(s0.maxRoll || "")) ? String(s0.maxRoll) : "";
       st.noAge = !!s0.noAge; st.jobf = /^\d$/.test(String(s0.jobf || "")) ? String(s0.jobf) : "";
+      st.obs = !!s0.obs; st.share = !!s0.share;
       if (s0.live && LIVE && LIVE.T_RE.test(s0.live.t) && LIVE.K_RE.test(s0.live.k)) st.live = { t: s0.live.t, k: s0.live.k };
       ["6", "7"].forEach(e => {
         (Array.isArray(s0.picks && s0.picks[e]) ? s0.picks[e] : []).forEach(i => { if (Number.isInteger(i) && i >= 0 && i < MK[e].n) st.picks[e].add(i); });
@@ -632,7 +635,7 @@ window.CocLive = (() => {
       });
     }
   } catch (e) {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ed: st.ed, mode: st.mode, title: st.title, memo: st.memo, maxRoll: st.maxRoll, noAge: st.noAge, jobf: st.jobf, picks: { "6": [...st.picks["6"]], "7": [...st.picks["7"]] }, specs: st.specs, live: st.live })); } catch (e) {} };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ed: st.ed, mode: st.mode, title: st.title, memo: st.memo, maxRoll: st.maxRoll, noAge: st.noAge, jobf: st.jobf, obs: st.obs, share: st.share, picks: { "6": [...st.picks["6"]], "7": [...st.picks["7"]] }, specs: st.specs, live: st.live })); } catch (e) {} };
 
   const b64u = bytes => { let s = ""; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
   const live = () => (LIVE && st.live ? st.live : null);
@@ -656,7 +659,7 @@ window.CocLive = (() => {
       segs[1] = b64u(Uint8Array.from(out));
     }
     const mr = parseInt(st.maxRoll, 10);
-    segs[2] = (mr > 0 ? "r" + Math.min(mr, 99) : "") + (st.ed === "7" && st.noAge ? "n" : "") + (st.ed === "6" && st.jobf !== "" ? "j" + st.jobf : "");
+    segs[2] = (mr > 0 ? "r" + Math.min(mr, 99) : "") + (st.ed === "7" && st.noAge ? "n" : "") + (st.ed === "6" && st.jobf !== "" ? "j" + st.jobf : "") + (st.obs ? "o" : "");
     const lv = live();
     if (lv) segs[3] = tableTitle() ? b64u(new TextEncoder().encode(tableTitle())) : "";
     while (segs.length && !segs[segs.length - 1]) segs.pop();
@@ -678,6 +681,8 @@ window.CocLive = (() => {
       st.live = await LIVE.createTable();
       putTable(st.live);
       save();
+      if (st.share) await LIVE.setShare(st.live.t, true).catch(() => {}); // 「플레이어 보드 켜기」를 골라 뒀으면 새 탁도 켬
+      watchShare();
       setStatus("새 탁을 만들었어요. 이제 링크를 플레이어에게 보내세요.");
     } catch (e) { liveErr = LIVE.why(e); }
     making = false;
@@ -696,6 +701,18 @@ window.CocLive = (() => {
     $("liveOpen").toggleAttribute("aria-disabled", !lv);
     $("liveCopy").disabled = !lv;
     $("liveNew").disabled = making;
+    $("pbOn").disabled = !lv || making || shareBusy;
+    $("pbOn").checked = lv ? shareOn === true : st.share;
+    $("pbSt").textContent = !lv ? "" : shareOn == null ? "확인하는 중…" : shareOn ? "● 켜짐" : "○ 꺼짐";
+  }
+  // 플레이어 보드 = 탁의 서버 스위치(so/<탁>). 키퍼 보드의 「👥 플레이어 보드」 버튼과 같은 것
+  let shareOn = null, shareBusy = false, offShare = null, shareT = "";
+  function watchShare() {
+    const lv = live();
+    if (!LIVE || !lv || shareT === lv.t) return;
+    if (offShare) offShare();
+    shareT = lv.t; shareOn = null;
+    offShare = LIVE.watchShareOn(lv.t, on => { shareOn = on; paintOut(); });
   }
   const famLabel = (fi, text) => { const n = MK[st.ed].fams[fi].name; return /\)$/.test(n) ? n.slice(0, -1) + ": " + text + ")" : n + "(" + text + ")"; };
   const recLabels = () => [...st.picks[st.ed]].sort((a, b) => a - b).map(i => MK[st.ed].labels[i]).concat(st.specs[st.ed].map(x => famLabel(x.fi, x.text)));
@@ -717,7 +734,8 @@ window.CocLive = (() => {
     if (r.length) lines.push("추천 기능: " + r.join(", "));
     const h = houseItems();
     if (h.length) lines.push("하우스룰: " + h.join(" · "));
-    lines.push("아래 링크를 열면 새 시트가 바로 만들어져요(" + (st.mode === "a" ? "「한꺼번에 굴리기」로 시작" : "능력치를 하나씩 굴리거나 직접 입력") + ")." + (live() ? " 시트를 고치면 키퍼 보드에 실시간으로 올라가요." : ""));
+    lines.push("아래 링크를 열면 새 시트가 바로 만들어져요(" + (st.mode === "a" ? "「한꺼번에 굴리기」로 시작" : "능력치를 하나씩 굴리거나 직접 입력") + ")." + (live() ? " 시트를 고치면 키퍼 보드에 실시간으로 올라가요." : "") +
+      (live() && shareOn ? " 같은 탁 플레이어끼리는 시트 위 「👥 플레이어 보드」에서 서로의 캐릭터를 볼 수 있어요." : ""));
     lines.push(link());
     return lines.join("\n");
   }
@@ -741,7 +759,7 @@ window.CocLive = (() => {
     document.documentElement.setAttribute("data-mode", st.mode);
     document.querySelectorAll("#edSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.ed === st.ed ? "true" : "false"));
     document.querySelectorAll("#modeSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === st.mode ? "true" : "false"));
-    $("title").value = st.title; $("memo").value = st.memo; $("maxRoll").value = st.maxRoll; $("noAge").checked = st.noAge; $("jobf").value = st.jobf;
+    $("title").value = st.title; $("memo").value = st.memo; $("maxRoll").value = st.maxRoll; $("noAge").checked = st.noAge; $("jobf").value = st.jobf; $("obs").checked = st.obs;
     $("row7").hidden = st.ed !== "7"; $("row6").hidden = st.ed !== "6";
     paintCats();
     paintOut();
@@ -848,6 +866,16 @@ window.CocLive = (() => {
   $("memo").addEventListener("input", () => { st.memo = $("memo").value; save(); paintOut(); });
   $("maxRoll").addEventListener("input", () => { const v = parseInt($("maxRoll").value, 10); st.maxRoll = v > 0 ? String(Math.min(v, 99)) : ""; save(); paintOut(); });
   $("noAge").addEventListener("change", () => { st.noAge = $("noAge").checked; save(); paintOut(); });
+  $("obs").addEventListener("change", () => { st.obs = $("obs").checked; save(); paintOut(); });
+  $("pbOn").addEventListener("change", () => {
+    const lv = live(), on = $("pbOn").checked;
+    st.share = on; save();
+    if (!LIVE || !lv) return;
+    shareBusy = true; paintOut();
+    LIVE.setShare(lv.t, on).then(() => setStatus("이 탁의 플레이어 보드를 " + (on ? "켰어요. 플레이어는 시트 위 「👥 플레이어 보드」에서 서로의 캐릭터를 봐요." : "껐어요.")),
+      e => { setStatus("바꾸지 못했어요 — " + LIVE.why(e), true); $("pbOn").checked = !on; })
+      .then(() => { shareBusy = false; paintOut(); });
+  });
   $("jobf").addEventListener("change", () => { st.jobf = $("jobf").value; save(); paintOut(); });
   $("copyMsg").addEventListener("click", () => copyText(message(), "메시지를 복사했어요. 디스코드에 그대로 붙여 넣으세요."));
   $("copyLink").addEventListener("click", () => copyText(link(), "링크를 복사했어요."));
@@ -860,12 +888,12 @@ window.CocLive = (() => {
       // 키퍼 보드에서 잠그거나 지운 탁이면 새로 만듦(잠긴 탁엔 플레이어 시트가 안 올라감). 잠긴 탁은 보드 목록에 그대로 둠
       LIVE.isClosed(st.live.t).then(closed => {
         checked = true;
-        if (!closed) { putTable(st.live); return; }
+        if (!closed) { putTable(st.live); watchShare(); return; }
         const was = tableTitle();
         st.live = null;
         freshTitle();
         newTable().then(() => { if (live()) setStatus("지난 탁" + (was ? " 「" + was + "」" : "") + "은 잠겼거나 지워져서 새 탁을 만들었어요. 새 탁 이름을 적고 새 링크를 보내 주세요 — 지난 링크로 들어온 사람은 새 탁에 안 보여요."); });
-      }, () => { checked = true; putTable(st.live); });
+      }, () => { checked = true; putTable(st.live); watchShare(); });
     }
   }
 })();
