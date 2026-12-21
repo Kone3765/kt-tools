@@ -5106,7 +5106,6 @@ window.CocLive = (() => {
     if (m.ed !== "7") { setStatus("이 캐릭터 메이킹 링크는 " + m.ed + "판 시트용이에요. " + m.ed + "판 시트 페이지에서 열어 주세요.", true); return true; }
     const token = m.token, mode = m.mode === "a" ? "all" : "each";
     const have = mkFind(m);
-    if (have) { mkKeeperAsk(m, mkLocalKey(m), true, () => mkReopen(m, have)); return true; }
     // 링크의 ★추천 기능 이름들. create: 전문 분야 줄을 시트에 만들어 둠(새 시트) / false: 기존 캐릭터 — 줄은 안 만들고 이름만
     const recFor = (c, create) => {
       const segs = m.segs;
@@ -5128,6 +5127,8 @@ window.CocLive = (() => {
       }); } finally { mkNoCreate = false; }
       return labels;
     };
+    // 이미 이 링크(탁)로 만든 시트가 있으면 그 시트를 엶 — ★추천이 비어 있으면 링크의 추천을 다시 붙일지 물어봄(sheet_live.js mkReopen)
+    if (have) { mkKeeperAsk(m, mkLocalKey(m), true, () => mkReopen(m, have, recFor)); return true; }
     const make = () => {
       const house = mkHouse(m.segs[2]);
       const c = blankChar(mode);
@@ -6194,16 +6195,27 @@ window.CocLive = (() => {
   }
   // 주소의 #mk… 를 지움: 새로 고침할 때마다 링크를 다시 연 걸로 치지 않게
   const mkDone = () => { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} };
-  async function mkReopen(m, id) {
+  async function mkReopen(m, id, recFor) {
     if (boardOpen) setBoard(false);
     openChar(id);
     // 키퍼가 이 탁에서 뺀 시트면 다시 참가할지 물어봄
     const kicked = !!(m.t && liveKickedMap()[id] === m.t);
+    // ★추천이 비어 있는데 링크엔 추천이 있으면(예: 예전 「추천 표시 지우기」로 지웠음) 다시 붙일지 물어봄(2026-12-21 사용자 요청)
+    let restored = false;
+    const c0 = book.chars[id], again = recFor && !(c0.rec && (c0.rec.skills || []).length) ? recFor(c0, false) : [];
+    if (again.length && (await askConfirm("★추천 기능을 다시 붙일까요?", "「" + (c0.prof.name || "이름 없음") + "」 시트엔 지금 키퍼 ★추천 기능이 없어요. 이 링크에 든 추천(" + again.slice(0, 6).join(", ") + (again.length > 6 ? " 외 " + (again.length - 6) + "개" : "") + ")을 다시 붙일까요? 시나리오를 마쳐서 지워진 거라면 「그냥 두기」를 누르세요.", "다시 붙이기", false, "그냥 두기"))) {
+      c0.rec = { title: m.title, note: "", skills: again };
+      c0.updatedAt = Date.now();
+      recFoldSet(id, false);
+      saveNow();
+      refresh();
+      restored = true;
+    }
     if (kicked && !(await askConfirm("키퍼가 이 탁에서 뺀 시트예요", "「" + (book.chars[id].prof.name || "이름 없음") + "」을(를) 이 탁에 다시 참가시킬까요? 「시트만 열기」를 누르면 키퍼 보드엔 안 올라가요.", "다시 참가", false, "시트만 열기"))) { mkDone(); setStatus("시트만 열었어요 — 키퍼 보드에는 안 올라가요."); return; }
     // 멈췄거나 연동이 빠졌던 시트면 다시 이어 줌(다른 탁으로 옮긴 시트는 그대로 둠)
     const back = !!(m.t && LIVE && !liveOf(id) && (!liveMap[id] || liveMap[id].t === m.t) && liveConnect(book.chars[id], m.t, m.title));
     mkDone();
-    setStatus("이 메이킹 링크로 만든 시트를 다시 열었어요." + (back ? " 키퍼 보드에도 다시 연결했어요." : m.t && liveOf(id) ? " 키퍼 보드에 실시간으로 연동 중이에요." : "") + " 한 장 더 만들려면 「새 캐릭터」를 누르세요.");
+    setStatus((restored ? "★추천 기능 " + c0.rec.skills.length + "개를 다시 붙였어요. " : "") + "이 메이킹 링크로 만든 시트를 다시 열었어요." + (back ? " 키퍼 보드에도 다시 연결했어요." : m.t && liveOf(id) ? " 키퍼 보드에 실시간으로 연동 중이에요." : "") + " 한 장 더 만들려면 「새 캐릭터」를 누르세요.");
   }
   // 이 기기엔 시트가 없는데 이 탁에 올려 둔 내 시트가 서버에 있으면(실수로 지웠거나 잃어버림) 되찾을지 물어봄
   // 키퍼가 메이킹 링크를 열면(확인하려고 눌러 보거나 「시트 열어 보기」) 빈 시트가 탁에 올라가던 것(2026-12-19):
