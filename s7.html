@@ -656,6 +656,9 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
 .gl-now .gl-in::-webkit-inner-spin-button, .gl-now .gl-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .gl-now:focus-within { box-shadow: 0 0 0 2px var(--grow); }
 .gl-hint { flex-basis: 100%; font-size: 12px; opacity: .9; }
+/* 2026-12-21 사용자: 직업·관심·성장 칸의 0은 안 보이게(빈칸 안내 글자 숨김), 확정 뒤 성장 칸은 숫자만(성장은 「성장할 기능」 ＋ 칸으로) */
+.sk td.in input::placeholder { color: transparent; }
+.sk td.in input.grin.glocked { background: transparent; border-color: transparent; cursor: default; }
 </style>
 </head>
 <body>
@@ -2862,7 +2865,7 @@ window.CocLive = (() => {
   function paintTotal(cell, tr, total, grow, inv) {
     tr.classList.toggle("inv", !!inv);
     cell.replaceChildren();
-    if (grow) { const g = document.createElement("span"); g.className = "g"; g.textContent = "+" + grow; cell.appendChild(g); }
+    // 합계는 다 더한 숫자만(노란 +성장 표시는 2026-12-21 사용자 요청으로 뺌)
     cell.append(total == null ? "–" : String(total));
     // ½·⅕ 표시는 사용자 요청으로 시트 전체에서 뺌(2026-10-22)
     tr.classList.toggle("grown", !!grow);
@@ -3100,7 +3103,7 @@ window.CocLive = (() => {
     setTimeout(() => {
       const io = new IntersectionObserver(entries => {
         io.disconnect();
-        if (!entries[0].isIntersecting) quickEdit(label, tr);
+        if (!entries[0].isIntersecting && !(C.locked && C.snap)) quickEdit(label, tr); // 확정 뒤엔 ＋ 칸이 줄에 있어서 안 띄움
       });
       io.observe(tr);
     }, 900);
@@ -4478,7 +4481,7 @@ window.CocLive = (() => {
         nm.append(r.label);
         if (r.succ) nm.appendChild(mkSpan("succ", " ✔성공"));
         tr.appendChild(nm);
-        [[r.job, "j"], [r.hobby, "h"], [r.grow ? "+" + r.grow : 0, "g"]].forEach(([v, cls]) => tr.appendChild(Object.assign(document.createElement("td"), { className: cls + (v ? "" : " zero"), textContent: v ? String(v) : "0" })));
+        [[r.job, "j"], [r.hobby, "h"], [r.grow ? "+" + r.grow : 0, "g"]].forEach(([v, cls]) => tr.appendChild(Object.assign(document.createElement("td"), { className: cls + (v ? "" : " zero"), textContent: v ? String(v) : "" })));
         tr.appendChild(Object.assign(document.createElement("td"), { className: "tot", textContent: r.total == null ? "–" : String(r.total) }));
         tb.appendChild(tr);
       });
@@ -6348,6 +6351,13 @@ window.CocLive = (() => {
   // 성장 로그를 올린 뒤엔 직업·관심 포인트 고정(2026-12-21 사용자 요청: 「직업이랑 관심은 칸 고정, 성장 칸만」). 직업·공식 고르기도 포인트를 바꾸니 같이 막음
   function applyPtsLock() {
     if (!C || viewMode) return;
+    // 확정 뒤 성장 칸은 숫자만 보여 줌 — 성장은 「성장할 기능」의 ＋ 칸으로(2026-12-21 사용자 요청). 확정 전(옮겨 오는 캐릭터 등)엔 그대로 고침
+    const gOn = !!(C.locked && C.snap);
+    document.querySelectorAll("#skgrid td.in.g input").forEach(i => {
+      i.readOnly = gOn;
+      i.classList.toggle("glocked", gOn);
+      if (gOn) i.tabIndex = -1; else i.removeAttribute("tabindex");
+    });
     const on = !!C.ptsLock;
     document.querySelectorAll("#skgrid td.in.j input, #skgrid td.in.h input").forEach(i => {
       i.readOnly = on;
@@ -6358,7 +6368,7 @@ window.CocLive = (() => {
     if (on && $("occBox")) $("occBox").querySelectorAll("input, select").forEach(el => { el.disabled = true; });
     let note = $("ptsNote");
     if (on && !note && $("points")) {
-      note = Object.assign(document.createElement("p"), { id: "ptsNote", className: "pts-note", textContent: "🔒 성장 로그를 올려서 직업·관심 포인트는 고정됐어요 — 이제 기능표에선 성장 칸만 고칠 수 있어요." });
+      note = Object.assign(document.createElement("p"), { id: "ptsNote", className: "pts-note", textContent: "🔒 성장 로그를 올려서 직업·관심 포인트는 고정됐어요 — 성장은 위 「성장할 기능」의 ＋ 칸에 이번에 오른 만큼만 적어요." });
       note.setAttribute("data-html2canvas-ignore", "");
       $("points").after(note);
     }
