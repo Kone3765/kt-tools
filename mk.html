@@ -65,6 +65,12 @@ h1 { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: c
 .fi:focus, .sel:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fi.num { width: 5.5em; font-family: var(--font-num); text-align: right; }
 .hrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.defbox { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; }
+.defbox .deft { font-size: 14.5px; }
+.defbox p { margin: 0; }
+.swapn { display: inline-flex; align-items: center; gap: 6px; }
+.swapn[hidden] { display: none; }
+.swaph { flex-basis: 100%; }
 .hrow label.chk { display: inline-flex; align-items: center; gap: 7px; font-size: 14.5px; cursor: pointer; }
 .hrow input[type=checkbox] { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; }
 .out { border-color: var(--accent); }
@@ -142,7 +148,17 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
     </div>
     <div class="hrow" id="row7"><label class="chk"><input type="checkbox" id="noAge"> 나이 보정 없음 <span class="hint">(나이를 적어도 특성치를 깎거나 교육 향상 판정을 하지 않아요)</span></label></div>
     <div class="hrow" id="row6"><label class="lbl" for="jobf">직업 기능 포인트</label><select class="sel" id="jobf"></select></div>
+    <div class="hrow"><label class="lbl" for="swapK">능력치 교환</label><select class="sel" id="swapK"><option value="">교환 없음</option><option value="1">같은 다이스끼리만</option><option value="2">모든 다이스끼리</option><option value="3">모든 다이스끼리 (단 다이스 최소치 이상)</option></select>
+      <span class="swapn" id="swapNW"><label class="lbl" for="swapN">최대</label> <input class="fi num" id="swapN" type="number" inputmode="numeric" min="0" max="99" placeholder="제한 없음"> <span class="hint">회</span></span>
+      <span class="hint swaph" id="swapHint"></span></div>
     <div class="field"><label for="memo">그 밖의 하우스룰·메모 <small>(메시지에만 들어가요 — 링크엔 글자를 못 담아요)</small></label><input class="fi" id="memo" autocomplete="off" placeholder="예: 크툴루 신화 기능 투자 금지"></div>
+    <div class="defbox">
+      <div class="hrow"><b class="deft" id="defTitle">6판 기본 설정</b>
+        <button type="button" class="btn small" id="defSave">지금 설정을 기본으로 저장</button>
+        <button type="button" class="btn small" id="defLoad">기본 설정 불러오기</button>
+        <button type="button" class="btn small" id="defDel">기본 설정 지우기</button></div>
+      <p class="hint" id="defNote"></p>
+    </div>
   </section>
 
   <section class="card out" aria-labelledby="h-out">
@@ -537,11 +553,17 @@ window.CocLive = (() => {
       const { D, db } = authNow;
       if (!bkDead.has(c.id)) { const v = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/x"))).val()) || 0; if (!bkDead.has(c.id)) bkDead.set(c.id, v); }
       if (bkDead.get(c.id) && bkDead.get(c.id) >= (Number(c.updatedAt) || 0)) return false;
+      // 계정 쪽이 더 새로우면(다른 기기에서 고침) 이 기기의 옛 내용으로 안 덮어씀 — 시트 페이지가 받아 옴(2026-12-21: 폰의 옛 사본이 PC의 최신 백업을 덮던 것)
+      const lu = Number(c.updatedAt) || 0;
+      const ru = Number((await D.get(D.ref(db, "u/" + u.uid + "/" + c.id + "/u"))).val()) || 0;
+      if (ru > lu) { bk.delete(c.id); return "stale"; }
+      if (ru && ru === lu) { markSynced(c.id, lu); return false; } // 같은 수정 시각 = 이미 같은 내용(받아 온 직후 등) — 이미지까지 다시 안 올림
       const upd = {};
-      upd["u/" + u.uid + "/" + c.id] = { d, u: Number(c.updatedAt) || 0, at: D.serverTimestamp(), app };
+      upd["u/" + u.uid + "/" + c.id] = { d, u: lu, at: D.serverTimestamp(), app };
       if (prev.img !== img) upd["ui/" + u.uid + "/" + c.id] = img || null;
       await D.update(D.ref(db), upd);
       bkDead.set(c.id, 0);
+      markSynced(c.id, lu);
       return true;
     } catch (e) { bk.delete(c.id); throw e; }
   }
@@ -560,6 +582,33 @@ window.CocLive = (() => {
       if (o && o.c && typeof o.c === "object") out.push({ cid: ch.key, u: Number(v.u) || 0, at: Number(v.at) || 0, app: o.app || v.app || "", c: o.c });
     });
     return out;
+  }
+  // 이 기기와 계정이 마지막으로 같았던 수정 시각(계정·캐릭터별, 이 브라우저 localStorage). 둘 다 고쳤는지(충돌) 가릴 때 씀
+  const SYNC_KEY = "coc-acct-sync-v1";
+  const syncRead = () => { try { const x = JSON.parse(localStorage.getItem(SYNC_KEY) || "{}"); return x && typeof x === "object" ? x : {}; } catch (e) { return {}; } };
+  function syncedU(cid) { const u = googleUser(); return u ? Number(syncRead()[u.uid + "/" + cid]) || 0 : 0; }
+  function markSynced(cid, at) {
+    const u = googleUser();
+    if (!u || !cid) return;
+    const x = syncRead();
+    x[u.uid + "/" + cid] = Number(at) || 0;
+    try { localStorage.setItem(SYNC_KEY, JSON.stringify(x)); } catch (e) {}
+  }
+  // 계정 백업 한 장을 지켜봄(지금 보고 있는 시트 — 다른 기기에서 고치면 바로 받으려고). cb({cid, u, app, c}), 없거나 지운 건 cb(null)
+  function watchBackup(app, cid, cb) {
+    let off = null, dead = false;
+    loadAuth().then(() => {
+      const u = googleUser();
+      if (dead || !u) return;
+      const { D, db } = authNow;
+      off = D.onValue(D.ref(db, "u/" + u.uid + "/" + cid), snap => {
+        const v = snap.val() || {};
+        let o = null;
+        try { o = JSON.parse(v.d); } catch (e) {}
+        cb(!v.x && o && o.c && typeof o.c === "object" && (o.app || v.app) === app ? { cid, u: Number(v.u) || 0, at: Number(v.at) || 0, app, c: o.c } : null);
+      }, () => {});
+    }, () => {});
+    return () => { dead = true; if (off) off(); };
   }
   async function backupImg(cid) {
     const u = googleUser();
@@ -604,7 +653,7 @@ window.CocLive = (() => {
     init().then(({ D, db }) => D.onValue(D.ref(db, ".info/connected"), s => cb(!!s.val())), e => cb(false, why(e)));
   }
   return { createTable, keeperKey, joinKeeper, pushChar, listMine, dropChar, lockTable, dropTable, isClosed, watchTable, sendGrow, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
-    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables };
+    onAccount, googleLogin, logout, backupChar, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, watchBackup };
 })();
 </script>
 <script>
@@ -618,7 +667,7 @@ window.CocLive = (() => {
   const $ = id => document.getElementById(id);
   const KEY = "coc-mklink-v1";
   const LIMIT = 128; // claude.ai가 시트 iframe에 넘겨 주는 # 뒤 길이(2026-10 실측: 128 통과, 140 버림)
-  const st = { ed: "6", mode: "a", title: "", memo: "", maxRoll: "", noAge: false, jobf: "", obs: false, share: false, picks: { "6": new Set(), "7": new Set() }, specs: { "6": [], "7": [] }, live: null };
+  const st = { ed: "6", mode: "a", title: "", memo: "", maxRoll: "", noAge: false, jobf: "", swapK: "", swapN: "", obs: false, share: false, picks: { "6": new Set(), "7": new Set() }, specs: { "6": [], "7": [] }, live: null };
   try {
     const s0 = JSON.parse(localStorage.getItem(KEY) || "null");
     if (s0 && typeof s0 === "object") {
@@ -628,6 +677,8 @@ window.CocLive = (() => {
       st.maxRoll = /^\d{1,2}$/.test(String(s0.maxRoll || "")) ? String(s0.maxRoll) : "";
       st.noAge = !!s0.noAge; st.jobf = /^\d$/.test(String(s0.jobf || "")) ? String(s0.jobf) : "";
       st.obs = !!s0.obs; st.share = !!s0.share;
+      st.swapK = /^[123]$/.test(String(s0.swapK || "")) ? String(s0.swapK) : "";
+      st.swapN = /^\d{1,2}$/.test(String(s0.swapN || "")) ? String(s0.swapN) : "";
       if (s0.live && LIVE && LIVE.T_RE.test(s0.live.t) && LIVE.K_RE.test(s0.live.k)) st.live = { t: s0.live.t, k: s0.live.k };
       ["6", "7"].forEach(e => {
         (Array.isArray(s0.picks && s0.picks[e]) ? s0.picks[e] : []).forEach(i => { if (Number.isInteger(i) && i >= 0 && i < MK[e].n) st.picks[e].add(i); });
@@ -635,7 +686,7 @@ window.CocLive = (() => {
       });
     }
   } catch (e) {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ed: st.ed, mode: st.mode, title: st.title, memo: st.memo, maxRoll: st.maxRoll, noAge: st.noAge, jobf: st.jobf, obs: st.obs, share: st.share, picks: { "6": [...st.picks["6"]], "7": [...st.picks["7"]] }, specs: st.specs, live: st.live })); } catch (e) {} };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ed: st.ed, mode: st.mode, title: st.title, memo: st.memo, maxRoll: st.maxRoll, noAge: st.noAge, jobf: st.jobf, swapK: st.swapK, swapN: st.swapN, obs: st.obs, share: st.share, picks: { "6": [...st.picks["6"]], "7": [...st.picks["7"]] }, specs: st.specs, live: st.live })); } catch (e) {} };
 
   const b64u = bytes => { let s = ""; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
   const live = () => (LIVE && st.live ? st.live : null);
@@ -659,7 +710,7 @@ window.CocLive = (() => {
       segs[1] = b64u(Uint8Array.from(out));
     }
     const mr = parseInt(st.maxRoll, 10);
-    segs[2] = (mr > 0 ? "r" + Math.min(mr, 99) : "") + (st.ed === "7" && st.noAge ? "n" : "") + (st.ed === "6" && st.jobf !== "" ? "j" + st.jobf : "") + (st.obs ? "o" : "");
+    segs[2] = (mr > 0 ? "r" + Math.min(mr, 99) : "") + (st.ed === "7" && st.noAge ? "n" : "") + (st.ed === "6" && st.jobf !== "" ? "j" + st.jobf : "") + (st.obs ? "o" : "") + swapTok();
     const lv = live();
     if (lv) segs[3] = tableTitle() ? b64u(new TextEncoder().encode(tableTitle())) : "";
     while (segs.length && !segs[segs.length - 1]) segs.pop();
@@ -717,12 +768,25 @@ window.CocLive = (() => {
   const famLabel = (fi, text) => { const n = MK[st.ed].fams[fi].name; return /\)$/.test(n) ? n.slice(0, -1) + ": " + text + ")" : n + "(" + text + ")"; };
   const recLabels = () => [...st.picks[st.ed]].sort((a, b) => a - b).map(i => MK[st.ed].labels[i]).concat(st.specs[st.ed].map(x => famLabel(x.fi, x.text)));
   const modeName = () => (st.mode === "a" ? "일괄 굴리기" : "개별 굴리기");
+  // 능력치 교환 하우스룰(2026-12-21 사용자 요청): x<종류 1 같은 다이스 / 2 모든 다이스 / 3 모든 다이스·최소치 이상><최대 횟수, 없으면 제한 없음>
+  const SWAP_NAME = { "1": "같은 다이스끼리만", "2": "모든 다이스끼리", "3": "모든 다이스끼리 (단 다이스 최소치 이상)" };
+  const swapMax = () => { const n = parseInt(st.swapN, 10); return n > 0 ? Math.min(n, 99) : 0; };
+  const swapTok = () => (st.swapK ? "x" + st.swapK + (swapMax() || "") : "");
+  function swapHint() {
+    const six = st.ed === "6";
+    if (st.swapK === "1") return six ? "근력·건강·정신·민첩·외모(3D6)끼리, 크기·지능(2D6+6)끼리 바꿀 수 있어요. 교육(3D6+3)은 같은 다이스가 없어서 못 바꿔요. 연수입은 빼요."
+      : "근력·건강·민첩·외모·정신(3D6×5)끼리, 크기·지능·교육((2D6+6)×5)끼리 바꿀 수 있어요. 행운은 빼요.";
+    if (st.swapK === "2") return "아무 특성치끼리나 바꿀 수 있어요. " + (six ? "연수입은 빼요." : "행운은 빼요.");
+    if (st.swapK === "3") return "아무 특성치끼리나 바꿀 수 있지만, 받는 칸의 다이스 최소치보다 낮은 값은 못 옮겨요(" + (six ? "크기·지능 8, 교육 6, 나머지 3" : "크기·지능·교육 40, 나머지 15") + "). " + (six ? "연수입은 빼요." : "행운은 빼요.");
+    return "";
+  }
   function houseItems() {
     const out = [];
     const mr = parseInt(st.maxRoll, 10);
     if (mr > 0) out.push("특성치 " + (st.mode === "a" ? "일괄 " : "") + "굴림 최대 " + mr + "회");
     if (st.ed === "7" && st.noAge) out.push("나이 보정 없음");
     if (st.ed === "6" && st.jobf !== "") out.push("직업 기능 포인트 " + MK["6"].jobf[+st.jobf]);
+    if (st.swapK) out.push("능력치 교환: " + SWAP_NAME[st.swapK] + " · " + (swapMax() ? "최대 " + swapMax() + "회" : "횟수 제한 없음"));
     if (st.memo.trim()) out.push(st.memo.trim());
     return out;
   }
@@ -755,12 +819,79 @@ window.CocLive = (() => {
     if (over) setStatus("링크가 너무 길어요(" + tk.length + "자). claude.ai는 128자까지만 시트에 넘겨 줘요 — 직접 입력한 전문 분야를 줄이거나 목록에서 골라 주세요.", true);
     else if ($("status").classList.contains("warn")) setStatus("");
   }
+  // ===== 판별 기본 설정(2026-12-21 사용자 요청: 새 시나리오 링크를 저장해 둔 세팅으로 바로) =====
+  // 굴리기 방식·하우스룰(특성치 굴림 최대·나이 보정·직업 포인트·능력치 교환)·그 밖의 메모·OBS 비표시만. 시나리오 이름·추천 기능·탁은 안 들어감
+  const DEF_KEY = KEY + ":def";
+  const DEF_F = ["mode", "maxRoll", "noAge", "jobf", "swapK", "swapN", "memo", "obs"];
+  let defs = {};
+  try { const d0 = JSON.parse(localStorage.getItem(DEF_KEY) || "null"); if (d0 && typeof d0 === "object") defs = d0; } catch (e) {}
+  let defTouched = false; // 페이지를 연 뒤 하우스룰 칸을 직접 고쳤으면, 늦게 도착한 계정 기본값으로 덮지 않음
+  const defOf = ed => { const d = defs[ed]; return d && d.v && typeof d.v === "object" ? d.v : null; };
+  const defPack = () => Object.fromEntries(DEF_F.map(k => [k, st[k]]));
+  function defApply(v) {
+    if (v.mode === "a" || v.mode === "e") st.mode = v.mode;
+    st.maxRoll = /^\d{1,2}$/.test(String(v.maxRoll || "")) ? String(v.maxRoll) : "";
+    st.noAge = !!v.noAge;
+    st.jobf = /^\d$/.test(String(v.jobf || "")) ? String(v.jobf) : "";
+    st.swapK = /^[123]$/.test(String(v.swapK || "")) ? String(v.swapK) : "";
+    st.swapN = /^\d{1,2}$/.test(String(v.swapN || "")) ? String(v.swapN) : "";
+    st.memo = String(v.memo || "").slice(0, 200);
+    st.obs = !!v.obs;
+  }
+  const defStore = () => { try { localStorage.setItem(DEF_KEY, JSON.stringify(defs)); } catch (e) {} };
+  let defAcct = false;
+  function defNote(msg) {
+    const d = defs[st.ed];
+    $("defTitle").textContent = st.ed + "판 기본 설정";
+    $("defLoad").disabled = $("defDel").disabled = !defOf(st.ed);
+    $("defNote").textContent = msg || (defOf(st.ed)
+      ? "저장해 둔 기본 설정이 있어요(" + new Date(d.at).toLocaleDateString() + "). 이 페이지를 열거나 " + st.ed + "판을 고르면 굴리기 방식·하우스룰·메모·OBS 비표시가 자동으로 채워져요." + (defAcct ? " 구글 계정에도 저장돼 있어요." : "")
+      : "지금 고른 굴리기 방식·하우스룰·메모·OBS 비표시를 " + st.ed + "판 기본으로 저장해 두면, 다음에 새 시나리오 링크를 만들 때 자동으로 채워져요(6판·7판 따로). " + (!LIVE ? "(이 기기에만 저장돼요.)" : defAcct ? "구글 계정에도 저장돼 다른 기기에서도 써요." : "시트에서 구글로 로그인해 두면 계정에도 저장돼 다른 기기에서도 써요."));
+  }
+  // 계정(ut/<uid> 안 house)과 합침: 판마다 at이 늦은 쪽(지운 것도 at으로 남김)
+  async function defSync(push) {
+    if (!LIVE || !LIVE.loadAcctTables) return;
+    let remote;
+    try { remote = await LIVE.loadAcctTables(); } catch (e) { return; }
+    if (remote === null && !defAcct) return; // 구글 로그인 안 함
+    remote = remote && typeof remote === "object" ? remote : {};
+    const rh = remote.house && typeof remote.house === "object" ? remote.house : {};
+    let changed = false, up = !!push;
+    ["6", "7"].forEach(ed => {
+      const l = defs[ed], r = rh[ed], la = (l && l.at) || 0, ra = (r && r.at) || 0;
+      if (ra > la) { defs[ed] = r; changed = true; } else if (la > ra) up = true;
+    });
+    if (changed) {
+      defStore();
+      if (!defTouched && defOf(st.ed)) { defApply(defOf(st.ed)); save(); paint(); setStatus(st.ed + "판 기본 설정을 구글 계정에서 불러왔어요."); }
+    }
+    if (up) { try { remote.house = defs; await LIVE.saveAcctTables(remote); } catch (e) {} }
+    defNote();
+  }
+  if (LIVE && LIVE.onAccount) LIVE.onAccount(a => { defAcct = !!(a && a.google); defNote(); if (defAcct) defSync(false); });
+  function defLoadFor(ed, quiet) {
+    const v = defOf(ed);
+    if (!v) return false;
+    defApply(v);
+    save();
+    if (!quiet) setStatus(ed + "판 기본 설정을 불러왔어요.");
+    return true;
+  }
+  function paintSwap() {
+    $("swapK").value = st.swapK;
+    if (document.activeElement !== $("swapN")) $("swapN").value = st.swapN;
+    $("swapNW").hidden = !st.swapK;
+    $("swapHint").textContent = swapHint();
+    $("swapHint").hidden = !st.swapK;
+  }
   function paint() {
     document.documentElement.setAttribute("data-mode", st.mode);
     document.querySelectorAll("#edSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.ed === st.ed ? "true" : "false"));
     document.querySelectorAll("#modeSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === st.mode ? "true" : "false"));
     $("title").value = st.title; $("memo").value = st.memo; $("maxRoll").value = st.maxRoll; $("noAge").checked = st.noAge; $("jobf").value = st.jobf; $("obs").checked = st.obs;
     $("row7").hidden = st.ed !== "7"; $("row6").hidden = st.ed !== "6";
+    paintSwap();
+    defNote();
     paintCats();
     paintOut();
   }
@@ -849,7 +980,7 @@ window.CocLive = (() => {
   }
   MK["6"].jobf.forEach((t, i) => $("jobf").appendChild(Object.assign(document.createElement("option"), { value: String(i), textContent: t })));
   $("jobf").insertBefore(Object.assign(document.createElement("option"), { value: "", textContent: "지정 안 함 (플레이어가 고름)" }), $("jobf").firstChild);
-  $("edSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.ed = b.dataset.ed; save(); paint(); });
+  $("edSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const was = st.ed; st.ed = b.dataset.ed; if (was !== st.ed && defLoadFor(st.ed)) defTouched = false; save(); paint(); });
   $("modeSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; st.mode = b.dataset.mode; save(); paint(); });
   $("title").addEventListener("input", () => { st.title = $("title").value; save(); if (live() && checked) putTable(st.live); paintOut(); });
   // 새 탁 = 새 코드. 이름이 그대로 남으면 같은 이름 탁이 둘이 돼서 플레이어가 갈라지므로(2026-12-19) 확인하고 이름도 비움
@@ -877,9 +1008,30 @@ window.CocLive = (() => {
       .then(() => { shareBusy = false; paintOut(); });
   });
   $("jobf").addEventListener("change", () => { st.jobf = $("jobf").value; save(); paintOut(); });
+  $("defSave").addEventListener("click", () => {
+    defs[st.ed] = { at: Date.now(), v: defPack() };
+    defStore();
+    defNote();
+    setStatus(st.ed + "판 기본 설정을 저장했어요" + (defAcct ? "(이 기기 + 구글 계정)." : "(이 기기)."));
+    defSync(true);
+  });
+  $("defLoad").addEventListener("click", () => { if (defLoadFor(st.ed)) { defTouched = false; paint(); } });
+  $("defDel").addEventListener("click", () => {
+    if (!defOf(st.ed) || !confirm(st.ed + "판 기본 설정을 지울까요? 지금 화면의 하우스룰은 그대로 남아요.")) return;
+    defs[st.ed] = { at: Date.now(), v: null };
+    defStore();
+    defNote();
+    setStatus(st.ed + "판 기본 설정을 지웠어요.");
+    defSync(true);
+  });
+  ["maxRoll", "noAge", "jobf", "swapK", "swapN", "memo", "obs"].forEach(id => $(id).addEventListener("input", () => { defTouched = true; }));
+  ["noAge", "jobf", "swapK", "obs"].forEach(id => $(id).addEventListener("change", () => { defTouched = true; }));
+  $("swapK").addEventListener("change", () => { st.swapK = $("swapK").value; save(); paintSwap(); paintOut(); });
+  $("swapN").addEventListener("input", () => { const v = parseInt($("swapN").value, 10); st.swapN = v > 0 ? String(Math.min(v, 99)) : ""; save(); paintSwap(); paintOut(); });
   $("copyMsg").addEventListener("click", () => copyText(message(), "메시지를 복사했어요. 디스코드에 그대로 붙여 넣으세요."));
   $("copyLink").addEventListener("click", () => copyText(link(), "링크를 복사했어요."));
   $("clearPick").addEventListener("click", () => { st.picks[st.ed].clear(); st.specs[st.ed] = []; save(); paint(); });
+  if (defLoadFor(st.ed, true)) setStatus(st.ed + "판 기본 설정을 채웠어요. 이번 시나리오만 다르게 하려면 아래에서 고치면 돼요(기본 설정은 그대로).");
   paint();
   // 웹판: 탁이 없으면 처음 열 때 하나 만들어 둠, 있으면 목록에 다시 올려 둠(목록을 지웠어도 보드에 탭이 생기게)
   if (LIVE) {

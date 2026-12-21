@@ -777,6 +777,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
           </table>
         </div>
         <div class="agebox" id="ageBox"></div>
+        <div class="swapbox" id="swapBox" hidden data-html2canvas-ignore></div>
         <details class="hist" id="histBox" hidden>
           <summary id="histSum">굴림 기록</summary>
           <div class="hist-list" id="histList"></div>
@@ -964,7 +965,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
       <li>점선 밑줄·「?」가 있는 곳(나이·재력·언어(외국어)·크툴루 신화)은 마우스를 올리거나 길게 누르면 설명이 떠요. 외국어는 수치별로 얼마나 알아듣는지, 재력은 생활 수준을 보여 줘요.</li>
       <li>무기 표에서 무기를 고르면 그 무기의 기능(예: 근접전(도검))이 기능 표에 없을 땐 자동으로 생기고, 판정치가 그 기능을 따라가요.</li>
       <li>세션 중 성공한 기능은 <b>성공</b> 칸에 체크(크툴루 신화·재력은 향상 판정 없음). 늘어난 수치는 <b>성장</b> 칸에 따로 적어요. 확정 뒤 시나리오가 끝나면 「변경 저장」으로 성장·SAN·행운·소지품 등의 변화가 시나리오 이름과 함께 정리되고, 성공 체크는 자동으로 다 풀려요.</li>
-      <li><b>추천 기능 만들기</b>(키퍼용): 누르고 기능 이름 앞 ☆를 눌러 고른 뒤 「추천 기능 파일 저장」. 플레이어가 그 파일을 「파일 불러오기」로 열면 자기 시트의 해당 기능에 ★추천이 붙고, 위에 추천 목록·메모가 나와요(이미지에는 안 찍혀요). 「추천 표시 지우기」로 뗄 수 있어요.</li>
+      <li><b>추천 기능 만들기</b>(키퍼용): 누르고 기능 이름 앞 ☆를 눌러 고른 뒤 「추천 기능 파일 저장」. 플레이어가 그 파일을 「파일 불러오기」로 열면 자기 시트의 해당 기능에 ★추천이 붙고, 위에 추천 목록·메모가 나와요(이미지에는 안 찍혀요). 추천 상자는 「접기」로 접어 둘 수 있고, 시나리오를 마치고 「변경 저장」하면 그 시나리오 추천은 자동으로 지워져요.</li>
       <li><b>링크로 공유</b>: 시트를 링크 하나로 보내요(캐릭터 이미지와 지난 굴림 기록은 빠짐). 받은 사람은 링크로 이 페이지를 연 뒤 「받은 링크 열기」에 그 링크(메시지째)를 붙여 넣으면 보기 전용(고칠 수 없음)으로 보고, 「투자한 기능만 보기」·코코포리아 말 복사·이미지 저장을 할 수 있어요. 굴림 검증은 JSON 파일로만 돼요.</li>
       <li><b>키퍼 보드</b>(오른쪽 위)에 플레이어들의 7판 파일을 여러 개 끌어다 놓으면 한 표로 모이고, 캐릭터별 「이름(플레이어)」 탭으로 크게 볼 수 있어요.</li>
     </ul>
@@ -1635,6 +1636,7 @@ window.CocLive = (() => {
     if (out.rec && !(typeof out.rec === "object" && Array.isArray(out.rec.skills))) out.rec = null;
     out.extra = out.extra.filter(x => x && typeof x === "object");
     out.house = c.house && typeof c.house === "object" ? c.house : null;
+    if (!Array.isArray(out.swap) || !out.swap.length) delete out.swap; // 능력치 교환 [[A, B], …]
     // 2026-12-21 DEX 표기를 「민첩성」→「민첩」(사용자 요청): 예전에 고른 직업 기능 점수 공식 이름도 맞춤(안 맞추면 다른 공식으로 바뀜)
     // 같은 날 POW 표기도 「정신력」→「정신」
     out.jobChoice = typeof c.jobChoice === "string" ? c.jobChoice.replace(/민첩성/g, "민첩").replace(/정신력/g, "정신") : "";
@@ -1697,10 +1699,10 @@ window.CocLive = (() => {
   // 나이 보정까지 반영한 특성치
   // raw: 만든 값까지만(시나리오에서 바뀐 능력치 C.abChg 는 빼고) — 직업·관심 포인트, 기능 초기치, 시작 이성은 이걸로
   function finalAb(c, k, raw) {
-    const a = c.ab[k];
-    if (!a || !Number.isFinite(a.v)) return null;
+    const v0 = swV(c, k); // 능력치 교환까지 반영(sheet_live.js)
+    if (v0 == null) return null;
     const band = ageBand(c);
-    let v = a.v;
+    let v = v0;
     if (band) {
       if (band.cutFrom.includes(k)) v -= toInt(c.ageCut[k], 0, 99) || 0;
       if (k === "APP") v -= band.appCut;
@@ -1806,7 +1808,7 @@ window.CocLive = (() => {
   // 확정 서명: 확정 시각 + 그때 능력치
   function lockSig(c) {
     return cyrb53(SALT + "|lock|" + c.locked.at + "|" + c.mode + "|" + ROLL_ROWS.map(r => c.ab[r.key].v + ":" + (c.ab[r.key].dice || []).join(",")).join(";") +
-      "|age:" + c.prof.age + "|" + JSON.stringify(c.ageCut || {}) + "|" + (c.mode === "all" ? "" : JSON.stringify(c.ageRolls || null)) + (fSnap(c) ? "|f:" + fKey(c.dice) : ""));
+      "|age:" + c.prof.age + "|" + JSON.stringify(c.ageCut || {}) + "|" + (c.mode === "all" ? "" : JSON.stringify(c.ageRolls || null)) + (fSnap(c) ? "|f:" + fKey(c.dice) : "") + (c.swap && c.swap.length ? "|x:" + JSON.stringify(c.swap) : ""));
   }
   function verifyRoll(c) {
     if (c.mode !== "all") return true;
@@ -1829,7 +1831,8 @@ window.CocLive = (() => {
     if (viewMode && c === C) return { ok: viewOk, roll: viewOk, lock: viewOk };
     const roll = verifyRoll(c);
     const lock = !c.locked || c.locked.sig === lockSig(c);
-    return { ok: roll && lock, roll, lock };
+    const swap = swapValid(c); // 능력치 교환이 하우스룰대로인지
+    return { ok: roll && lock && swap, roll, lock, swap };
   }
 
   // ===== 주사위 그리기·굴림 연출 (캐릭터 메이킹 다이스와 같음) =====
@@ -1990,13 +1993,15 @@ window.CocLive = (() => {
     e.dice.forEach((d, i) => paintDie(d, a.dice ? a.dice[i] : null, e.s));
     e.out.classList.remove("spinning");
     e.out.classList.toggle("empty", a.v == null);
-    writeValue(key, a.v);
-    if (e.mtag) e.mtag.hidden = !(a.v != null && !a.dice);
-    if (e.input) e.input.readOnly = false;
+    const sv = swV(C, key);
+    writeValue(key, sv);
+    if (e.mtag) e.mtag.hidden = !(a.v != null && !a.dice) || sv !== a.v;
+    if (e.input) e.input.readOnly = swapOn(); // 교환 중엔 직접 입력 잠금
     const fin = abv(key);
     e.adj.replaceChildren();
+    swapMark(key, e);
     if (fin != null) {
-      if (fin !== a.v) e.adj.append(Object.assign(document.createElement("b"), { className: "fin", textContent: " → " + fin, title: C.abChg && C.abChg[key] ? "시나리오에서 바뀐 값 (" + signed(C.abChg[key]) + ")" : "나이 보정" }));
+      if (fin !== sv) e.adj.append(Object.assign(document.createElement("b"), { className: "fin", textContent: " → " + fin, title: C.abChg && C.abChg[key] ? "시나리오에서 바뀐 값 (" + signed(C.abChg[key]) + ")" : "나이 보정" }));
     }
   }
   // 한 줄 굴리기 (after: 윗줄이 먼저 멈추게 기다릴 약속)
@@ -2048,7 +2053,7 @@ window.CocLive = (() => {
     if (C.ehist.length > 300) C.ehist.splice(0, C.ehist.length - 300);
   }
   async function rollOne(key) {
-    if (C.locked) return;
+    if (C.locked || swapOn()) return;
     busy = true; lockUi();
     const f = await roll(key);
     if (f) { pushEhist(key, { [key]: f.slice() }, Date.now()); if (key === "EDU" || key === "LUK") C.ageRolls = { edu: [], luck2: null }; }
@@ -2058,6 +2063,7 @@ window.CocLive = (() => {
   }
   async function rollAll() {
     if (busy || !C || C.locked) return;
+    if (swapOn()) { setStatus("능력치를 바꿔 둔 상태예요. 다시 굴리려면 아래 「처음 값으로」를 먼저 누르세요.", true); return; }
     const hmax = C.house && C.house.maxRoll;
     if (hmax && C.mode === "all" && C.roll.count >= hmax && !(await askConfirm("키퍼 하우스룰: 최대 " + hmax + "회", "이미 " + C.roll.count + "회 굴렸어요. 그래도 더 굴릴까요? 굴린 횟수는 시트와 키퍼 보드에 그대로 남아요.", "더 굴리기", true))) return;
     if (busy || !C || C.locked) return;
@@ -2137,7 +2143,7 @@ window.CocLive = (() => {
   }
   let histKey = "";
   function paintHist() {
-    const key = JSON.stringify([C.id, C.mode, C.roll.count, C.roll.pick, C.ehist.length, !!C.locked, busy, viewMode, KEYS9.map(k => (C.ab[k].dice || []).join())]);
+    const key = JSON.stringify([C.id, C.mode, C.roll.count, C.roll.pick, C.ehist.length, !!C.locked, busy, viewMode, swapOn(), KEYS9.map(k => (C.ab[k].dice || []).join())]);
     if (key === histKey) return;
     histKey = key;
     const items = histItems(C), box = $("histBox");
@@ -2146,11 +2152,11 @@ window.CocLive = (() => {
     const all = C.mode === "all";
     $("histSum").textContent = "굴림 기록 · " + (all ? rollCountText(C) : items.length + "번") + (C.locked ? " · 확정됨" : viewMode ? " · 미확정" : " · 눌러서 지난 결과 보기");
     const list = $("histList");
-    list.replaceChildren(...items.map(it => histRow(it, !C.locked && !busy && !viewMode)));
+    list.replaceChildren(...items.map(it => histRow(it, !C.locked && !busy && !viewMode && !swapOn())));
     if (all && C.roll.lost) list.appendChild(mkSpan("hist-note", "앞의 " + C.roll.lost + "회는 굴림 기록 기능이 생기기 전이라 결과가 남아 있지 않아요."));
   }
   function adoptAll(n) {
-    if (busy || C.locked || C.mode !== "all") return;
+    if (busy || C.locked || C.mode !== "all" || swapOn()) return;
     const e = C.roll.hist[n - (C.roll.lost || 0) - 1];
     if (!e) return;
     ROLL_ROWS.forEach(r => { const d = e.dice[r.key]; C.ab[r.key] = { v: rowValue(rowOf(e.f, r.key), d), dice: d.slice() }; });
@@ -2161,7 +2167,7 @@ window.CocLive = (() => {
     setStatus(n + "회째 굴림 결과로 되돌렸어요. 시트엔 「" + rollCountText(C) + "」로 표시돼요.");
   }
   function adoptEach(e) {
-    if (busy || C.locked || C.mode !== "each") return;
+    if (busy || C.locked || C.mode !== "each" || swapOn()) return;
     const ks = Object.keys(e.dice).filter(k => e.dice[k] && DEF[k]);
     if (ks.some(k => fKey({ [k]: rowOf(e.f, k) }) !== fKey({ [k]: rowFor(C, k) }))) { setStatus("그때와 다이스 수식이 달라서 그 값으로 되돌릴 수 없어요.", true); return; }
     Object.keys(e.dice).forEach(k => { const d = e.dice[k]; if (d && DEF[k]) { C.ab[k] = { v: rowValue(rowOf(e.f, k), d), dice: d.slice() }; if (k === "EDU" || k === "LUK") C.ageRolls = { edu: [], luck2: null }; } });
@@ -2240,8 +2246,8 @@ window.CocLive = (() => {
   }
   function eduBefore(i) {
     // i번째 판정 직전의 교육 = 원래 교육 − 나이 감소 + 앞선 성공분
-    const band = ageBand(), a = C.ab.EDU;
-    let v = a.v - (band ? band.eduCut : 0);
+    const band = ageBand();
+    let v = swV(C, "EDU") - (band ? band.eduCut : 0);
     ageRollsOf(C).edu.slice(0, i).forEach(r => { if (r.ok && r.d10) v = Math.min(99, v + r.d10); });
     return v;
   }
@@ -2324,7 +2330,7 @@ window.CocLive = (() => {
     if (band.edu && !noEdu) {
       const now = document.createElement("div");
       now.className = "age-now";
-      now.append("지금 교육 ", Object.assign(document.createElement("b"), { textContent: String(abRaw("EDU")) }), " (원래 " + C.ab.EDU.v + (band.eduCut ? " − 나이 " + band.eduCut : "") + ")");
+      now.append("지금 교육 ", Object.assign(document.createElement("b"), { textContent: String(abRaw("EDU")) }), " (원래 " + swV(C, "EDU") + (band.eduCut ? " − 나이 " + band.eduCut : "") + ")");
       list.appendChild(now);
     }
     for (let i = 0; i < band.edu; i++) {
@@ -3387,6 +3393,7 @@ window.CocLive = (() => {
   // ===== 다이스 바꾸기 창 =====
   function openDiceDlg() {
     if (!C || busy || C.locked || (C.mode === "all" && C.roll.count > 0)) return;
+    if (swapOn()) { setStatus("능력치를 바꿔 둔 상태예요. 다이스를 바꾸려면 「처음 값으로」를 먼저 누르세요.", true); return; }
     const body = $("diceRows");
     body.replaceChildren();
     const rng = r => { const lo = (r.n + r.add) * r.mult, hi = (r.n * r.s + r.add) * r.mult; return lo + "~" + hi; };
@@ -3481,7 +3488,7 @@ window.CocLive = (() => {
     $("lockBtn").disabled = !has || busy;
     $("diceBtn").hidden = locked;
     const rolledAll = !!(C && C.mode === "all" && C.roll.count > 0);
-    $("diceBtn").disabled = !has || busy || rolledAll;
+    $("diceBtn").disabled = !has || busy || rolledAll || swapOn();
     $("diceBtn").title = rolledAll ? "보라 시트는 첫 「한꺼번에 굴리기」 전에만 다이스를 바꿀 수 있어요" : "시나리오가 정한 다이스로 바꿔요(어린 탐사자 등)";
     $("diceBtn").classList.toggle("tgl", !!(C && C.dice));
     $("diceBtn").setAttribute("aria-pressed", C && C.dice ? "true" : "false");
@@ -3490,8 +3497,9 @@ window.CocLive = (() => {
     $("loadJson").disabled = busy;
     $("shareOpen").disabled = busy;
     $("ccObs").disabled = !has || busy;
-    $("rollAll").disabled = !has || busy;
-    document.querySelectorAll("#tabs .tab").forEach(t => { t.disabled = !has || busy || locked; t.title = locked ? "확정된 시트는 굴림 방식을 바꿀 수 없어요" : ""; });
+    $("rollAll").disabled = !has || busy || swapOn();
+    document.querySelectorAll("#abilBody .roll-btn").forEach(x => { x.disabled = swapOn(); x.title = swapOn() ? "능력치를 바꿔 둔 동안엔 굴릴 수 없어요(「처음 값으로」)" : ""; });
+    document.querySelectorAll("#tabs .tab").forEach(t => { t.disabled = !has || busy || locked || swapOn(); t.title = locked ? "확정된 시트는 굴림 방식을 바꿀 수 없어요" : ""; });
   }
   function paintCharList() {
     const sel = $("charSel");
@@ -4261,6 +4269,10 @@ window.CocLive = (() => {
     if (same) { same.changes = scenMergeChanges(same.changes, changes); same.notes = scenMergeNotes(same.notes, r.notes); same.upd = Date.now(); }
     else C.scen.push({ id: uid(), at: Date.now(), title: r.title, changes, notes: r.notes, before: C.snap }); // before = 이 기록을 지울 때 되돌릴 비교 기준
     C.snap = snapOf();
+    // 시나리오를 마쳤으니 그 시나리오의 키퍼 추천 기능은 지움(2026-12-21 사용자 요청 — 다음 시나리오 링크가 새 추천을 붙임)
+    const recGone = !!(C.rec && (C.rec.skills || []).length);
+    C.rec = null;
+    recFoldSet(C.id, false);
     // 변경 저장하면 성공(성장) 체크는 다 풀림 — 다음 시나리오는 새로 체크
     const cleared = spent().succ;
     SKILLS.forEach(s0 => { if (C.skills[s0.id]) C.skills[s0.id].succ = false; });
@@ -4269,7 +4281,7 @@ window.CocLive = (() => {
     paintScen();
     buildSkills();
     refresh();
-    setStatus("「" + r.title + "」 기록을 남겼어요." + (cleared ? " 성공 체크 " + cleared + "개도 다 풀었어요." : ""));
+    setStatus("「" + r.title + "」 기록을 남겼어요." + (cleared ? " 성공 체크 " + cleared + "개도 다 풀었어요." : "") + (recGone ? " 이 시나리오의 ★추천 기능도 지웠어요." : ""));
   });
   async function editScen(sc) {
     if (busy) return;
@@ -4336,7 +4348,7 @@ window.CocLive = (() => {
     td("who", who);
     td("", mkSpan("mbadge " + c.mode, c.mode === "all" ? "일괄" : "개별"));
     const manual = AB_DEF.filter(r => c.ab[r.key].v != null && !c.ab[r.key].dice).map(r => r.key);
-    td("bw", (c.mode === "all" ? (c.roll.count ? rollCountText(c) : "아직 안 굴림") : "굴림 " + c.ehist.length + "번" + (manual.length ? " · 직접 입력 " + manual.join("·") : "")) + (c.dice ? " · 다이스 변경: " + diceNote(c) : ""));
+    td("bw", (c.mode === "all" ? (c.roll.count ? rollCountText(c) : "아직 안 굴림") : "굴림 " + c.ehist.length + "번" + (manual.length ? " · 직접 입력 " + manual.join("·") : "")) + (c.dice ? " · 다이스 변경: " + diceNote(c) : "") + (swapList(c).length ? " · 능력치 교환: " + swapNote(c) : ""));
     td(c.locked ? "good" : "muted", c.locked ? "✔ " + fmtTime(c.locked.at) : "미확정");
     td(vr.ok ? "good" : "bad", vr.ok ? "✔ 통과" : "⚠ 실패");
     AB_DEF.forEach(r => {
@@ -4448,6 +4460,7 @@ window.CocLive = (() => {
       mkSpan("", c.locked ? "✔ 확정 " + fmtTime(c.locked.at) : "미확정"),
       mkSpan(vr.ok ? "" : "bad", vr.ok ? "검증 ✔ 통과" : "⚠ 검증 실패"));
     if (c.dice) badges.append(mkSpan("", "다이스 변경: " + diceNote(c)));
+    if (swapList(c).length) badges.append(mkSpan(swapValid(c) ? "" : "bad", "능력치 교환: " + swapNote(c) + (swapValid(c) ? "" : " (하우스룰과 안 맞음)")));
     const meta = [c.prof.job, c.prof.age && c.prof.age + "세", c.prof.sex, c.prof.nation, c.prof.era].filter(Boolean).join(" · ");
     const acts = document.createElement("div");
     acts.className = "kc-acts";
@@ -4682,12 +4695,14 @@ window.CocLive = (() => {
     return out.filter(r => r.label);
   }
   function paintHouse() {
+    paintSwapBox(); // 능력치 교환(sheet_live.js)
     const box = $("houseBox"), h = C && C.house;
     if (!box) return;
     if (!h) { box.hidden = true; return; }
     const items = [];
     if (h.maxRoll) items.push("특성치 " + (C.mode === "all" ? "일괄 굴림 최대 " + h.maxRoll + "회 (지금 " + (C.roll.count || 0) + "회)" : "굴림 최대 " + h.maxRoll + "회"));
     if (h.noAge) items.push("나이 보정 없음");
+    if (swapRule(C)) items.push("능력치 교환: " + swapRuleText(swapRule(C)) + " (지금 " + swapList(C).length + "회)");
     if (h.jobf && typeof JOB_FORMULAS !== "undefined") { const f = JOB_FORMULAS.find(x => x.id === h.jobf); if (f) items.push("직업 기능 포인트 " + f.label); }
     if (!items.length) { box.hidden = true; return; }
     box.hidden = false;
@@ -4769,14 +4784,20 @@ window.CocLive = (() => {
       const head = document.createElement("div");
       head.className = "rb-head";
       head.append(Object.assign(document.createElement("b"), { textContent: "★ 키퍼 추천 기능" + (C.rec.title ? " · " + C.rec.title : "") }));
-      const clear = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "추천 표시 지우기" });
-      clear.addEventListener("click", () => { C.rec = null; saveSoon(); refresh(); setStatus("추천 표시를 지웠어요."); });
-      head.appendChild(clear);
-      const chips = document.createElement("div");
-      chips.className = "rb-row";
-      C.rec.skills.forEach(l => { const on = onSheet.has(norm(l)); const c0 = mkSpan("rb-chip" + (on ? "" : " miss"), "★ " + l + (on ? "" : " (시트에 없음 — ＋나 수동 추가로 넣으세요)")); chips.appendChild(c0); });
-      bar.append(head, chips);
-      if (C.rec.note) bar.appendChild(mkSpan("", "메모: " + C.rec.note));
+      // 2026-12-21 사용자 요청: 「추천 표시 지우기」 대신 접기·펼치기(시나리오를 마치고 「변경 저장」하면 자동으로 지워짐)
+      const folded = recFolded(C.id);
+      const fold = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: folded ? "펼치기 (" + C.rec.skills.length + "개)" : "접기" });
+      fold.setAttribute("aria-expanded", folded ? "false" : "true");
+      fold.addEventListener("click", () => { recFoldSet(C.id, !folded); paintRec(); });
+      head.appendChild(fold);
+      bar.append(head);
+      if (!folded) {
+        const chips = document.createElement("div");
+        chips.className = "rb-row";
+        C.rec.skills.forEach(l => { const on = onSheet.has(norm(l)); const c0 = mkSpan("rb-chip" + (on ? "" : " miss"), "★ " + l + (on ? "" : " (시트에 없음 — ＋나 수동 추가로 넣으세요)")); chips.appendChild(c0); });
+        bar.append(chips);
+        if (C.rec.note) bar.appendChild(mkSpan("", "메모: " + C.rec.note));
+      }
     } else bar.hidden = true;
   }
   async function saveRecFile() {
@@ -4998,12 +5019,14 @@ window.CocLive = (() => {
   const MK_FAMS = ["과학", "근접전", "사격", "예술/공예", "생존술", "언어 (외국어)", "조종"];
   const mkSpecList = fi => ((SKILL_INFO[MK_FAMS[fi]] || {}).spec || []).map(x => x.name);
   // 새 캐릭터(C)에 그 전문 분야 줄을 만들고 라벨을 돌려줌: 비어 있는 기본 줄이면 거기에, 아니면 ＋ 줄로
+  let mkNoCreate = false;
   function mkAddSpec(fi, spec) {
     const fam = MK_FAMS[fi], base = SKILLS.find(x => x.skill === fam && x.plus);
     if (!base || !spec) return null;
     const want = norm(specLabel(fam, spec));
     for (const r of SKILLS.filter(x => x.skill === fam)) if (norm(skillLabel(r)) === want) return skillLabel(r);
     for (const x of dupsOf(base.id)) if (norm(extraLabel(x)) === want) return extraLabel(x);
+    if (mkNoCreate) return specLabel(fam, spec); // 기존 캐릭터: 줄은 안 만듦
     if (base.writeIn && !peekSkill(base.id).spec) { skillState(base.id).spec = spec; return skillLabel(base); }
     const sb = specBase(fam, spec);
     const x = { id: uid(), dup: base.id, spec, base: sb == null ? 0 : sb, job: 0, hobby: 0, grow: 0 };
@@ -5018,6 +5041,8 @@ window.CocLive = (() => {
     if (/o/.test(t || "")) h.obs = true; // 키퍼가 링크에서 고른 「OBS 비표시」 기본값(하우스룰 띠엔 안 나옴, 플레이어가 끌 수 있음)
     const j = String(t || "").match(/j(\d)/);
     if (j && typeof JOB_FORMULAS !== "undefined" && JOB_FORMULAS[+j[1]]) h.jobf = JOB_FORMULAS[+j[1]].id;
+    const x = String(t || "").match(/x([123])(\d{0,2})/); // 능력치 교환(1 같은 다이스 / 2 모든 다이스 / 3 모든 다이스·최소치 이상) + 최대 횟수(없으면 제한 없음)
+    if (x) h.swap = { k: +x[1], max: +x[2] || 0 };
     return Object.keys(h).length ? h : null;
   }
   function openMakeFromHash() {
@@ -5027,14 +5052,15 @@ window.CocLive = (() => {
     const token = m.token, mode = m.mode === "a" ? "all" : "each";
     const have = mkFind(m);
     if (have) { mkKeeperAsk(m, mkLocalKey(m), true, () => mkReopen(m, have)); return true; }
-    const make = () => {
+    // 링크의 ★추천 기능 이름들. create: 전문 분야 줄을 시트에 만들어 둠(새 시트) / false: 기존 캐릭터 — 줄은 안 만들고 이름만
+    const recFor = (c, create) => {
       const segs = m.segs;
       const dec = t => { try { return t ? unb64u(t) : null; } catch (e) { return null; } };
-      const bits = dec(segs[0]), sp = dec(segs[1]), house = mkHouse(segs[2]);
-      const c = blankChar(mode);
+      const bits = dec(segs[0]), sp = dec(segs[1]);
       const labels = [];
       const add = l => { if (l && !labels.some(x => norm(x) === norm(l))) labels.push(l); };
-      withChar(c, () => {
+      mkNoCreate = !create;
+      try { withChar(c, () => {
         if (bits) SKILLS.forEach((s0, i) => { if (bits[i >> 3] & (1 << (i & 7))) add(recLabelOf(s0)); });
         // 전문 분야: 계열 번호, 목록 번호(255면 길이+UTF-8 글자)
         if (sp) for (let i = 0; i + 1 < sp.length;) {
@@ -5044,7 +5070,13 @@ window.CocLive = (() => {
           else text = mkSpecList(fi)[si] || null;
           if (text && fi < MK_FAMS.length) add(mkAddSpec(fi, text));
         }
-      });
+      }); } finally { mkNoCreate = false; }
+      return labels;
+    };
+    const make = () => {
+      const house = mkHouse(m.segs[2]);
+      const c = blankChar(mode);
+      const labels = recFor(c, true);
       if (labels.length) c.rec = { title: m.title, note: "", skills: labels };
       const obs = !!(house && house.obs);
       if (house) delete house.obs;
@@ -5062,7 +5094,8 @@ window.CocLive = (() => {
       setStatus("키퍼의 메이킹 링크로 새 " + (mode === "all" ? "일괄 굴리기" : "개별 굴리기") + " 시트를 만들었어요" + (labels.length ? " (★추천 " + labels.length + "개)" : "") + (rules ? " · 위쪽 「키퍼 하우스룰」을 확인하세요" : "") + "." + (mode === "all" ? " 「한꺼번에 굴리기」로 능력치를 정하세요." : "") +
         (live ? " 이 시트는 키퍼 보드에 실시간으로 올라가요." : m.t ? " (키퍼 보드 실시간 연동은 웹판 시트에서만 돼요 — 키퍼에게 웹판 링크를 받아 주세요.)" : ""));
     };
-    if (m.t && LIVE) mkRecover(m, make); else make();
+    // 이 브라우저에 캐릭터가 있으면 「기존 캐릭터로 참가 / 새 캐릭터 만들기」부터 물어봄(sheet_live.js)
+    if (m.t && LIVE) mkRecover(m, make, recFor); else mkPickExisting(m, make, recFor);
     return true;
   }
 
@@ -5685,6 +5718,235 @@ window.CocLive = (() => {
     return true;
   }
 
+  // ===== 능력치 교환 하우스룰(2026-12-21 사용자 요청) =====
+  // c.house.swap = { k: 1 같은 다이스끼리만 / 2 모든 다이스끼리 / 3 모든 다이스끼리·받는 칸의 다이스 최소치 이상, max: 최대 횟수(0 = 제한 없음) }
+  // c.swap = [[A, B], …] 바꾼 순서. 굴린 값(c.ab)은 그대로 두고 읽을 때만 바꿔 읽음 → 굴림 기록·일괄 서명은 그대로,
+  // 지우면(「처음 값으로」) 굴린 그대로. 확정 서명(lockSig)엔 들어감. 6판 연수입·7판 행운은 안 바꿈(AB_DEF만)
+  function swapRule(c) { const h = c && c.house && c.house.swap; return h && [1, 2, 3].includes(h.k) ? h : null; }
+  function swapIsKey(k) { return AB_DEF.some(r => r.key === k); }
+  function swapList(c) { return c && Array.isArray(c.swap) ? c.swap.filter(p => Array.isArray(p) && p.length === 2 && p[0] !== p[1] && swapIsKey(p[0]) && swapIsKey(p[1])) : []; }
+  // 칸 → 지금 그 칸에 든 값을 굴린 칸
+  function swapSrc(c) {
+    const m = {};
+    AB_DEF.forEach(r => { m[r.key] = r.key; });
+    swapList(c).forEach(([a, b]) => { const x = m[a]; m[a] = m[b]; m[b] = x; });
+    return m;
+  }
+  // 교환까지 반영한 굴린 값(나이 보정·시나리오 변화 전)
+  function swV(c, k) {
+    const s = c && Array.isArray(c.swap) && c.swap.length && swapIsKey(k) ? swapSrc(c)[k] : k;
+    const a = c && c.ab && c.ab[s];
+    return a && Number.isFinite(a.v) ? a.v : null;
+  }
+  function swapOn() { return !!(C && !C.locked && swapList(C).length); }
+  function swapMin(c, k) { const r = rowFor(c, k); return (r.n + r.add) * r.mult; }
+  function swapF(c, k) { const r = rowFor(c, k); return [r.n, r.s, r.add, r.mult].join(); }
+  function josa(w, a, b) { const s = String(w), x = s.charCodeAt(s.length - 1); return s + (x >= 0xac00 && x <= 0xd7a3 && (x - 0xac00) % 28 ? a : b); }
+  // 바꿀 수 없으면 이유(빈 글자 = 바꿀 수 있음). loose: 검증용(나중에 생긴 교육 향상 판정은 안 따짐)
+  function swapWhy(c, a, b, loose) {
+    const R = swapRule(c);
+    if (!R) return "교환 하우스룰이 없어요";
+    if (a === b || !swapIsKey(a) || !swapIsKey(b)) return "다른 두 칸을 골라 주세요";
+    const n = swapList(c).length;
+    if (R.max && n >= R.max) return "교환을 " + R.max + "회 다 썼어요";
+    const va = swV(c, a), vb = swV(c, b);
+    if (va == null || vb == null) return "아직 안 굴린 칸이에요";
+    if (R.k === 1 && swapF(c, a) !== swapF(c, b)) return "다이스가 달라요(" + fmtF(rowFor(c, a)) + " ↔ " + fmtF(rowFor(c, b)) + ")";
+    if (R.k === 3) {
+      const ma = swapMin(c, a), mb = swapMin(c, b);
+      if (vb < ma) return josa(DEF[a].name, "은", "는") + " " + ma + " 이상이어야 해요(" + DEF[b].name + " " + vb + ")";
+      if (va < mb) return josa(DEF[b].name, "은", "는") + " " + mb + " 이상이어야 해요(" + DEF[a].name + " " + va + ")";
+    }
+    if (!loose && typeof ageRollsOf === "function" && (a === "EDU" || b === "EDU") && (ageRollsOf(c).edu || []).length) return "교육 향상 판정을 이미 굴려서 교육은 못 바꿔요";
+    return "";
+  }
+  // 검증: 하우스룰이 있고, 처음부터 한 번씩 그 규칙대로 바꾼 것인지
+  function swapValid(c) {
+    const L = c && Array.isArray(c.swap) ? c.swap : [];
+    if (!L.length) return true;
+    if (!swapRule(c) || swapList(c).length !== L.length) return false;
+    const t = Object.assign({}, c, { swap: [] });
+    for (const p of L) { if (swapWhy(t, p[0], p[1], true)) return false; t.swap = t.swap.concat([p]); }
+    return true;
+  }
+  function swapRuleText(R) { return (R.k === 1 ? "같은 다이스끼리만" : R.k === 2 ? "모든 다이스끼리" : "모든 다이스끼리 (단 다이스 최소치 이상)") + " · " + (R.max ? "최대 " + R.max + "회" : "횟수 제한 없음"); }
+  function swapNote(c) { return swapList(c).map(p => DEF[p[0]].name + "⇄" + DEF[p[1]].name).join(", "); }
+  // 칸끼리 묶어 보여 줌: 같은 다이스 묶음 / 최소치 묶음
+  function swapGroups(c, f) {
+    const g = new Map();
+    AB_DEF.forEach(r => { const k = f(r.key); if (!g.has(k)) g.set(k, []); g.get(k).push(DEF[r.key].name); });
+    return [...g];
+  }
+  let swapPainted = "", swapSelA = "";
+  function swapCss() {
+    if ($("swapCss")) return;
+    const st = document.createElement("style");
+    st.id = "swapCss";
+    st.textContent = ".swapbox{display:grid;gap:7px;margin-top:10px;padding:10px 12px;border-radius:8px;border:1.5px dashed var(--accent);background:var(--surface-2);font-size:13.5px}" +
+      ".swapbox .sw-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.swapbox .sw-head b{font-family:var(--font-display);font-size:15px;color:var(--accent)}" +
+      ".swapbox .sw-chip{font-weight:600;white-space:nowrap}.swapbox .sw-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}" +
+      ".swapbox select{font:inherit;font-size:13.5px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);max-width:100%}" +
+      ".swapbox .sw-note{color:var(--muted);font-size:12.5px}.swapbox .sw-log{font-weight:600}" +
+      "tr.swapped .dice-cell .die,tr.swapped .dice-cell .mod{opacity:.35}.swt{display:inline-block;margin-left:5px;font-size:11px;font-weight:700;color:var(--accent);white-space:nowrap;vertical-align:1px}";
+    document.head.appendChild(st);
+  }
+  function paintSwapBox() {
+    const box = $("swapBox");
+    if (!box) return;
+    const R = C && swapRule(C);
+    if (!R) { box.hidden = true; swapPainted = ""; return; }
+    const L = swapList(C), ro = !!C.locked || viewMode;
+    const eduN = typeof ageRollsOf === "function" ? (ageRollsOf(C).edu || []).length : 0;
+    const key = JSON.stringify([C.id, L, ro, busy, R, AB_DEF.map(r => [swV(C, r.key), swapF(C, r.key)]), eduN, swapSelA]);
+    if (key === swapPainted && !box.hidden) return;
+    swapPainted = key;
+    swapCss();
+    box.hidden = false;
+    const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+    const head = el("div", "sw-head");
+    head.append(el("b", "", "능력치 교환"), el("span", "sw-chip", swapRuleText(R)),
+      el("span", "sw-chip", R.max ? "남은 교환 " + Math.max(0, R.max - L.length) + "/" + R.max + "회" : L.length + "회 바꿈"));
+    const parts = [head];
+    if (!ro) {
+      const full = R.max && L.length >= R.max;
+      if (full) parts.push(el("div", "sw-note", "교환을 다 썼어요. 처음부터 다시 바꾸려면 「처음 값으로」를 누르세요."));
+      else {
+        const keys = AB_DEF.map(r => r.key);
+        if (!keys.includes(swapSelA) || swV(C, swapSelA) == null) swapSelA = keys.find(k => swV(C, k) != null) || keys[0];
+        const row = el("div", "sw-row");
+        const sa = el("select"), sb = el("select");
+        sa.setAttribute("aria-label", "바꿀 능력치");
+        sb.setAttribute("aria-label", "바꿀 상대 능력치");
+        keys.forEach(k => { const v = swV(C, k), o = new Option(DEF[k].name + " " + (v == null ? "(안 굴림)" : v), k); o.disabled = v == null; sa.appendChild(o); });
+        sa.value = swapSelA;
+        let firstOk = "";
+        keys.filter(k => k !== swapSelA).forEach(k => {
+          const why = swapWhy(C, swapSelA, k), v = swV(C, k);
+          const o = new Option(DEF[k].name + " " + (v == null ? "(안 굴림)" : v) + (why ? " — " + why : ""), k);
+          o.disabled = !!why;
+          if (!why && !firstOk) firstOk = k;
+          sb.appendChild(o);
+        });
+        sb.value = firstOk;
+        const go = el("button", "btn small", "바꾸기");
+        go.type = "button";
+        go.disabled = !firstOk || busy;
+        sa.addEventListener("change", () => { swapSelA = sa.value; paintSwapBox(); });
+        go.addEventListener("click", () => {
+          const a = sa.value, b2 = sb.value, why = swapWhy(C, a, b2);
+          if (!b2 || why) { setStatus(why || "바꿀 상대 능력치를 골라 주세요.", true); return; }
+          C.swap = swapList(C).concat([[a, b2]]);
+          saveSoon();
+          refresh();
+          const left = R.max ? R.max - C.swap.length : null;
+          setStatus(DEF[a].name + " ⇄ " + DEF[b2].name + " — 이제 " + DEF[a].name + " " + swV(C, a) + ", " + DEF[b2].name + " " + swV(C, b2) + "." + (left != null ? " 남은 교환 " + left + "회." : ""));
+        });
+        row.append(sa, el("span", "", "⇄"), sb, go);
+        parts.push(row);
+        if (!firstOk) parts.push(el("div", "sw-note", josa(DEF[swapSelA].name, "은", "는") + " 지금 바꿀 수 있는 칸이 없어요 — 다른 능력치를 골라 보세요."));
+      }
+      if (R.k === 1) parts.push(el("div", "sw-note", "같은 다이스끼리: " + swapGroups(C, k => fmtF(rowFor(C, k))).map(([f, ns]) => ns.join("·") + "(" + f + ")" + (ns.length < 2 ? " — 짝 없음" : "")).join(" / ")));
+      if (R.k === 3) parts.push(el("div", "sw-note", "받는 칸의 다이스 최소치: " + swapGroups(C, k => swapMin(C, k)).map(([m, ns]) => ns.join("·") + " " + m).join(", ") + " — 이보다 낮은 값은 그 칸으로 못 옮겨요."));
+      if (L.length) {
+        const undo = el("button", "btn small", "처음 값으로");
+        undo.type = "button";
+        undo.disabled = busy;
+        undo.addEventListener("click", () => {
+          delete C.swap;
+          saveSoon();
+          refresh();
+          setStatus("교환을 되돌렸어요 — 굴린 그대로예요." + (R.max ? " 교환 횟수도 다시 " + R.max + "회예요." : ""));
+        });
+        const r2 = el("div", "sw-row");
+        r2.append(undo, el("span", "sw-note", "바꾸는 동안엔 다시 굴리기·다이스 바꾸기·지난 결과 고르기가 잠겨요."));
+        parts.push(r2);
+      }
+    }
+    if (L.length) parts.push(el("div", "sw-log", "바꾼 것: " + L.map((p, i) => (i + 1) + ") " + DEF[p[0]].name + " ⇄ " + DEF[p[1]].name).join("  ")));
+    else if (ro) parts.push(el("div", "sw-note", "바꾸지 않았어요."));
+    box.replaceChildren(...parts);
+  }
+  // 능력치 줄: 다른 칸에서 온 값이면 「⇄ 크기」 표시(주사위는 흐리게 = 그 칸에서 굴린 원래 주사위)
+  function swapMark(key, e) {
+    if (!e || !swapIsKey(key)) return;
+    const src = C && C.swap && C.swap.length ? swapSrc(C)[key] : key;
+    e.tr.classList.toggle("swapped", src !== key);
+    if (src !== key && e.adj) {
+      swapCss();
+      const s = Object.assign(document.createElement("span"), { className: "swt", textContent: "⇄ " + DEF[src].name, title: DEF[src].name + " 칸에서 굴린 값을 바꿔 넣었어요(이 줄 주사위는 원래 이 칸에서 굴린 것)" });
+      s.dataset.html2canvasIgnore = "";
+      e.adj.prepend(s);
+    }
+  }
+
+  // ===== 추천 기능 상자 접기(2026-12-21 사용자 요청: 「추천 표시 지우기」 대신) — 이 브라우저에만 기억 =====
+  const REC_FOLD_KEY = STORE + ":recfold";
+  function recFolded(id) { try { return !!(JSON.parse(localStorage.getItem(REC_FOLD_KEY) || "{}") || {})[id]; } catch (e) { return false; } }
+  function recFoldSet(id, on) {
+    try {
+      const m = JSON.parse(localStorage.getItem(REC_FOLD_KEY) || "{}") || {};
+      if (on) m[id] = 1; else delete m[id];
+      localStorage.setItem(REC_FOLD_KEY, JSON.stringify(m));
+    } catch (e) {}
+  }
+
+  // ===== 메이킹 링크를 연 플레이어: 기존 캐릭터로 참가 / 새 캐릭터(2026-12-21 사용자 요청) =====
+  // 이 브라우저에 같은 판 캐릭터가 있으면 물어봄. 기존 캐릭터 = 링크의 ★추천을 붙이고(전문 분야 줄은 안 만듦) 탁이 있으면 그 탁으로 옮김
+  // (원래 탁 키퍼 보드엔 지금까지의 시트가 남음). 굴림 하우스룰은 이미 만든 캐릭터라 안 붙임
+  function mkPickDlg(m, ids) {
+    let d = $("mkPickDlg");
+    if (!d) {
+      d = document.createElement("dialog");
+      d.className = "dlg";
+      d.id = "mkPickDlg";
+      d.setAttribute("aria-labelledby", "mkpTitle");
+      d.innerHTML = '<h2 id="mkpTitle"></h2><p id="mkpBody"></p><div class="field"><label for="mkpSel">참가할 캐릭터</label><select class="fi" id="mkpSel"></select></div>' +
+        '<div class="dlg-actions"><button type="button" class="btn" id="mkpNew">새 캐릭터 만들기</button><button type="button" class="btn primary" id="mkpUse">이 캐릭터로 참가</button></div>';
+      document.body.appendChild(d);
+    }
+    $("mkpTitle").textContent = (m.title ? "「" + m.title + "」 — " : "") + "어떤 캐릭터로 참가할까요?";
+    $("mkpBody").textContent = "이 브라우저에 만들어 둔 캐릭터로 참가하거나, 새 캐릭터를 만들 수 있어요." + (m.t ? " 기존 캐릭터를 고르면 그 시트가 이 탁 키퍼 보드로 가요(다른 탁에 있던 시트면 그 탁 보드엔 지금까지의 모습이 남아요)." : "") + " 키퍼의 ★추천 기능은 고른 시트에 붙어요.";
+    const sel = $("mkpSel");
+    sel.replaceChildren(...ids.map(id => {
+      const c = book.chars[id], sc = (c.scen || []).filter(x => x && x.title).length, lv = liveMap[id];
+      return new Option((c.prof.name || "이름 없음") + (c.prof.job ? " · " + c.prof.job : "") + " · " + (c.locked ? "확정" : "미확정") + (sc ? " · 시나리오 " + sc + "개" : "") + (lv && lv.title ? " · 지금 「" + lv.title + "」 탁" : ""), id);
+    }));
+    sel.value = book.current && ids.includes(book.current) ? book.current : ids[0];
+    return new Promise(res => {
+      const done = v => { ["mkpNew", "mkpUse"].forEach(id => { $(id).onclick = null; }); d.oncancel = null; if (d.open) d.close(); res(v); };
+      $("mkpNew").onclick = () => done("");
+      $("mkpUse").onclick = () => done(sel.value);
+      d.oncancel = e => { e.preventDefault(); done(""); };
+      d.showModal();
+      $("mkpUse").focus();
+    });
+  }
+  async function mkPickExisting(m, make, recFor) {
+    const ids = book.order.filter(id => book.chars[id] && !bookIsBlank(id));
+    if (!ids.length || viewMode) { make(); return; }
+    setStatus("");
+    const id = await mkPickDlg(m, ids);
+    if (!id || !book.chars[id]) { make(); return; }
+    const c = book.chars[id];
+    const labels = recFor(c, false);
+    c.rec = labels.length ? { title: m.title, note: "", skills: labels } : null;
+    c.updatedAt = Date.now();
+    if (boardOpen) setBoard(false);
+    openChar(id);
+    let moved = "", live = false;
+    if (m.t && LIVE) {
+      moved = liveMap[id] && liveMap[id].t !== m.t ? liveMap[id].title || "이전 탁" : "";
+      if (moved) delete liveSent[id];
+      live = !!liveConnect(c, m.t, m.title);
+    }
+    saveNow();
+    refresh();
+    try { localStorage.setItem(STORE + ":mk", JSON.stringify({ token: m.token, id })); } catch (e) {}
+    mkDone();
+    setStatus("「" + (c.prof.name || "이름 없음") + "」(으)로 참가했어요" + (labels.length ? " (★추천 " + labels.length + "개)" : "") + "." +
+      (live ? " 이 시트는 " + (m.title ? "「" + m.title + "」 " : "") + "키퍼 보드에 실시간으로 올라가요." + (moved ? " 「" + moved + "」 키퍼 보드엔 지금까지의 시트가 그대로 남아요." : "") : m.t ? " (키퍼 보드 실시간 연동은 웹판 시트에서만 돼요.)" : ""));
+  }
+
   // ---- 메이킹 링크 읽기: mk1(탁 없음) / mk2(탁 코드 + 마지막에 탁 이름) ----
   const MK_RE = /^#(mk1\.([67])([ae])((?:\.[A-Za-z0-9_-]*){0,3}))$/;
   const MK2_RE = /^#(mk2\.([A-Za-z0-9_-]{8,24})\.([67])([ae])((?:\.[A-Za-z0-9_-]*){0,4}))$/;
@@ -5729,11 +5991,11 @@ window.CocLive = (() => {
     history.replaceState(null, "", location.pathname + location.search + "#board." + m.t + "." + k + (m.title ? "." + b64u(new TextEncoder().encode(m.title)) : ""));
     liveBoardFromHash();
   }
-  function mkRecover(m, make) {
+  function mkRecover(m, make, recFor) {
     setStatus("이 탁에 올린 내 시트가 있는지 확인하는 중…");
     // 첫 연결이 5초를 넘기도 해서 넉넉히 기다림(그냥 만들면 되찾을 시트가 있는데 새 시트가 생김). 오프라인이면 안 기다림
     const within = (p, no) => Promise.race([p.catch(() => no), new Promise(r => setTimeout(() => r(no), navigator.onLine === false ? 0 : 15000))]), local = mkLocalKey(m);
-    Promise.all([within(LIVE.listMine(m.t), []), local || within(LIVE.keeperKey(m.t), "")]).then(([list, k]) => mkKeeperAsk(m, k, false, () => mkRecoverFrom(m, make, list)));
+    Promise.all([within(LIVE.listMine(m.t), []), local || within(LIVE.keeperKey(m.t), "")]).then(([list, k]) => mkKeeperAsk(m, k, false, () => mkRecoverFrom(m, make, list, recFor)));
   }
   // 이 탁에 이 계정이 올린 시트(목록) 가운데 이 기기에 없는 것 → 없으면 계정 백업에서 같은 메이킹 링크로 만든 것
   async function liveFindOther(t, list, token) {
@@ -5756,9 +6018,10 @@ window.CocLive = (() => {
     liveConnect(c, t, title);
     return c;
   }
-  async function mkRecoverFrom(m, make, list) {
+  async function mkRecoverFrom(m, make, list, recFor) {
     const x = await liveFindOther(m.t, list, m.token);
-    if (!x) { mkAskOther(m, make); return; }
+    // 이 탁 시트가 없음 → 이 브라우저 캐릭터로 참가할지 먼저 묻고, 새로 만든다고 하면 그때 「다른 기기에서 만들었나요?」
+    if (!x) { if (recFor) mkPickExisting(m, () => mkAskOther(m, make), recFor); else mkAskOther(m, make); return; }
     const name = (x.c.prof && x.c.prof.name) || "이름 없음";
     if (!(await askConfirm("이 탁에 올렸던 시트를 되찾을까요?", "「" + name + "」이(가) 이 기기에는 없는데 " + (x.backup ? "구글 계정 백업" : "서버") + "에 남아 있어요(마지막 저장 " + fmtTime(x.at || x.u) + "). 「되찾기」를 누르면 그대로 불러와서 이어서 써요. 「취소」를 누르면 새 시트를 만들어요.", "되찾기"))) { make(); return; }
     await liveTake(x, m.t, m.title);
@@ -6745,7 +7008,7 @@ window.CocLive = (() => {
       try { localStorage.setItem(LIVE_TABLES_KEY, JSON.stringify(liveTables)); } catch (e) {}
       liveNav();
       if (added && boardOpen) { liveWatchAll(); paintBoard(); }
-      return LIVE.saveAcctTables({ list: merged, gone: [...gone].slice(-200) });
+      return LIVE.saveAcctTables(Object.assign(remote.house ? { house: remote.house } : {}, { list: merged, gone: [...gone].slice(-200) })); // house = 메이킹 링크 페이지의 판별 기본 설정
     }).catch(() => {});
   }
   function liveAcctDialog() {
