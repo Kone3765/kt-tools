@@ -3227,29 +3227,40 @@ window.CocLive = (() => {
       { label: "행운", value: String(dv.luck || 0) }, { label: "아이디어", value: String(dv.idea || 0) },
       { label: "지식", value: String(dv.know || 0) }, { label: "DB", value: dbParam }
     ]);
-    const lines = ["ccb<={이성} 이성 판정"];
-    CC_ORDER.forEach(r => lines.push("ccb<={" + r.name + "}*5 " + r.name + " 판정"));
-    ["행운", "아이디어", "지식"].forEach(k => lines.push("ccb<={" + k + "} " + k));
+    // 채팅 팔레트(2026-12-21, 7판과 같은 구성 — 판정은 사용자 시트 형식 ccb): 기본 판정 → 상태 명령 → 기능 → 전투(무기 판정·전투 기능·회피) → 무기 피해. 묶음 사이 빈 줄
+    const basic = ["ccb<={이성} 이성 판정"];
+    CC_ORDER.forEach(r => basic.push("ccb<={" + r.name + "}*5 " + r.name + " 판정"));
+    ["행운", "아이디어", "지식"].forEach(k => basic.push("ccb<={" + k + "} " + k));
+    // 사용자가 준 상태 명령 그대로 — 6판은 행운이 상태가 아니라 파라미터라 행운 줄만 뺌
+    const cmds = [":체력-", ":마력-", ":이성-", ":체력+", ":마력+", ":이성+", ":체력=max 체력 최대치", ":마력=max 마력 최대치", ":이성.max={이성} 광기 업데이트"];
+    const skills = [], combat = [];
+    let dodge = "";
     SKILLS.forEach(s => {
-      const st = peekSkill(s.id), t = skillTotal(s);
+      const st = peekSkill(s.id), t = skillTotal(s), out = s.cat === "combat" ? combat : skills;
       if (t == null) return;
-      if (full || st.job || st.hobby || st.grow) lines.push("ccb<=" + t + " " + skillLabel(s));
-      dupsOf(s.id).forEach(x => { if (full || x.job || x.hobby || x.grow) lines.push("ccb<=" + extraTotal(x) + " " + extraLabel(x)); });
+      if (s.id === "dodge") dodge = "ccb<=" + t + " " + skillLabel(s); // 회피는 투자 안 해도 늘 전투 묶음 맨 끝에
+      else if (full || st.job || st.hobby || st.grow) out.push("ccb<=" + t + " " + skillLabel(s));
+      dupsOf(s.id).forEach(x => { if (full || x.job || x.hobby || x.grow) out.push("ccb<=" + extraTotal(x) + " " + extraLabel(x)); });
     });
-    C.extra.filter(x => x.wsk).concat(C.extra.filter(x => !x.wsk && !x.dup)).forEach(x => { if (x.name && (full || x.wsk || x.job || x.hobby || x.grow)) lines.push("ccb<=" + extraTotal(x) + " " + x.name); });
+    C.extra.filter(x => x.wsk && x.name).forEach(x => combat.push("ccb<=" + extraTotal(x) + " " + x.name)); // 무기 고유 기능 줄
+    C.extra.filter(x => !x.wsk && !x.dup && x.name).forEach(x => { if (full || x.job || x.hobby || x.grow) skills.push("ccb<=" + extraTotal(x) + " " + x.name); });
+    // 무기: 판정 「ccb<=50 주먹」, 피해 「1d3+{DB} 주먹피해」. 무기를 안 골랐어도 맨손(주먹)은 늘 나옴(7판의 비무장 자리)
     // 무술을 찍었으면(포인트·성장) 맨손 공격은 무술 성공 시 주사위 피해 2배(DB는 그대로) 줄도 같이 — 룰북 무술 규칙
     const maSt = peekSkill("ma"), maOn = !!(maSt.job || maSt.hobby || maSt.grow);
     const maOk = w => ["fist", "kick", "head", "grap"].includes(w.skill) || /^(주먹|발차기|박치기|잡기)$/.test(String(w.name || "").trim());
     const dbl = d => d.replace(/(\d+)d(\d+)/g, (m0, n, f) => (n * 2) + "d" + f);
-    C.weapons.forEach(w => {
-      const d = dmgCommand(w.dmg);
-      if (!w.name || !d) return;
-      lines.push(d + " " + w.name + " 피해");
-      if (maOn && maOk(w)) lines.push(dbl(d) + " 무술+" + w.name + " 피해");
+    const ws = C.weapons.filter(w => w && String(w.name || "").trim());
+    const wl = ws.some(w => w.skill === "fist" || String(w.name).trim() === "주먹") ? ws : [{ name: "주먹", skill: "fist", judge: null, dmg: "1D3+DB" }].concat(ws);
+    const atk = [], dmg = [];
+    wl.forEach(w => {
+      const nm = String(w.name).trim(), j = weaponJudge(w), d = dmgCommand(w.dmg);
+      if (j != null) atk.push("ccb<=" + j + " " + nm);
+      if (d) { dmg.push(d + " " + nm + "피해"); if (maOn && maOk(w)) dmg.push(dbl(d) + " 무술+" + nm + "피해"); }
     });
+    const lines = [basic, cmds, skills, atk.concat(combat, dodge ? [dodge] : []), dmg].filter(g => g.length).map(g => g.join("\n"));
     return JSON.stringify({
       kind: "character",
-      data: { name: C.prof.name || "탐사자", memo: ccMemo(), initiative: ab("DEX"), status, params, commands: lines.join("\n") }
+      data: { name: C.prof.name || "탐사자", memo: ccMemo(), initiative: ab("DEX"), status, params, commands: lines.join("\n\n") }
     });
   }
   $("ccFull").addEventListener("click", () => C && copyText(ccfolia(true), "코코포리아 말(전체)을 복사했어요. 코코포리아 룸에서 Ctrl+V 하면 말이 생겨요."));
