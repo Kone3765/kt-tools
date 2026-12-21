@@ -364,6 +364,10 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 html.viewmode .sk th:not(:nth-child(2)):not(:last-child), html.viewmode .sk td.ok, html.viewmode .sk td.bs, html.viewmode .sk td.in { display: none; }
 html.viewmode #points, html.viewmode #ptFloat, html.viewmode .guide, html.viewmode #histBox { display: none !important; }
 html.viewmode.invonly .sk tbody tr:not(.inv):not(.grown):not(.succ):not(.isjob) { display: none; }
+/* 키퍼 보드에서 연 전체 시트: 직업·관심·성장 칸, 남은 점수 줄, 굴림 기록까지 보여 줌 */
+html.viewmode.kfull .sk th:not(:nth-child(2)):not(:last-child), html.viewmode.kfull .sk td.ok, html.viewmode.kfull .sk td.bs, html.viewmode.kfull .sk td.in { display: table-cell; }
+html.viewmode.kfull #points { display: flex !important; }
+html.viewmode.kfull #histBox:not([hidden]) { display: block !important; }
 html.viewmode.invonly .skcat:not(:has(tr.inv, tr.grown, tr.succ, tr.isjob)) { display: none; }
 html.viewmode .oc-total, html.viewmode .occbox .hint, html.viewmode .agebox .hint { display: none; }
 html.viewmode #extraBox:not(:has(tbody tr)), html.viewmode #extraEmpty, html.viewmode .panel-head .sub { display: none; }
@@ -437,6 +441,20 @@ html.viewmode .gl-item { cursor: default; }
 .kc-list .g { color: var(--grow); font-size: 11.5px; font-weight: 700; margin-right: 5px; }
 .kc-list .succ { color: var(--accent); font-weight: 700; }
 .kc-box .hist-list { max-height: 300px; border: 1px solid var(--line); border-radius: 6px; }
+.kc-acts .btn.full { background: var(--surface); color: var(--ink); border-color: var(--surface); font-weight: 700; }
+/* 한 명 보기: 기능별 직업/관심 포인트 표 */
+.kc-pts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted); }
+.kc-pts b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.kc-pts .over b { color: var(--neg); }
+.kc-sk { width: 100%; border-collapse: collapse; font-size: 13px; }
+.kc-sk th, .kc-sk td { padding: 3px 5px; border-bottom: 1px dashed var(--line); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kc-sk th:first-child, .kc-sk td.nm { text-align: left; white-space: normal; }
+.kc-sk thead th { font-size: 11.5px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+.kc-sk td.g { color: var(--grow); font-weight: 700; }
+.kc-sk td.tot { font-weight: 700; }
+.kc-sk td.zero { color: var(--muted); opacity: 0.5; }
+.kc-sk .succ { color: var(--accent); font-weight: 700; }
+.kc-sk tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 400px) { .kc-ab { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kc-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* 굴림 연출 */
@@ -496,8 +514,12 @@ html.viewmode .gl-item { cursor: default; }
 .occbox .oc-head span { font-size: 12.5px; color: var(--muted); }
 .oc-tag { font-size: 11.5px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px; }
 .oc-skills { margin: 0; padding-left: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 2px 18px; font-size: 13.5px; }
-/* 남은 점수 따라다니기 (기능 칸 위 점수 줄이 화면 밖으로 나가면) */
-.ptfloat { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 40; display: grid; justify-items: center; gap: 0; padding: 7px 14px 8px; border-radius: 10px; background: var(--surface); border: 1.5px solid var(--accent); box-shadow: 0 6px 18px rgb(0 0 0 / 0.16); pointer-events: none; }
+/* 남은 점수 따라다니기 (시트 어디서나, 누르면 기능 칸으로) */
+.ptfloat { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 40; display: grid; justify-items: center; gap: 0; padding: 7px 14px 8px; border-radius: 10px; background: var(--surface); border: 1.5px solid var(--accent); box-shadow: 0 6px 18px rgb(0 0 0 / 0.16); cursor: pointer; font: inherit; color: var(--ink); text-align: center; -webkit-tap-highlight-color: transparent; transition: transform 120ms ease, box-shadow 120ms ease; }
+.ptfloat:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgb(0 0 0 / 0.22); }
+.ptfloat:active { transform: translateY(0); }
+.ptfloat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 표시에 안 가리게 */
 .ptfloat[hidden] { display: none; }
 .ptfloat .pf-t { font-size: 11px; color: var(--muted); }
 .ptfloat .pf-h { font-size: 12px; font-weight: 600; color: var(--accent); }
@@ -870,7 +892,7 @@ html.viewmode .gl-item { cursor: default; }
   </dialog>
 
   <div class="tip" id="tip" role="tooltip" hidden></div>
-  <div class="ptfloat" id="ptFloat" hidden aria-hidden="true"><span class="pf-t">찍을 수 있는 수치</span><span class="pf-h">직업 / 관심</span><b id="pfNum">–/–</b></div>
+  <button type="button" class="ptfloat" id="ptFloat" hidden title="누르면 기능 점수 입력칸으로 가요"><span class="pf-t">찍을 수 있는 수치</span><span class="pf-h">직업 / 관심</span><b id="pfNum">–/–</b></button>
 
   <section class="guide" aria-labelledby="h-guide">
     <h2 id="h-guide">쓰는 법</h2>
@@ -1971,16 +1993,16 @@ window.CocLive = (() => {
   }
   let histKey = "";
   function paintHist() {
-    const key = JSON.stringify([C.id, C.mode, C.roll.count, C.roll.pick, C.ehist.length, !!C.locked, busy, KEYS9.map(k => (C.ab[k].dice || []).join())]);
+    const key = JSON.stringify([C.id, C.mode, C.roll.count, C.roll.pick, C.ehist.length, !!C.locked, busy, viewMode, KEYS9.map(k => (C.ab[k].dice || []).join())]);
     if (key === histKey) return;
     histKey = key;
     const items = histItems(C), box = $("histBox");
     box.hidden = items.length === 0;
     if (!items.length) return;
     const all = C.mode === "all";
-    $("histSum").textContent = "굴림 기록 · " + (all ? rollCountText(C) : items.length + "번") + (C.locked ? " · 확정됨" : " · 눌러서 지난 결과 보기");
+    $("histSum").textContent = "굴림 기록 · " + (all ? rollCountText(C) : items.length + "번") + (C.locked ? " · 확정됨" : viewMode ? " · 미확정" : " · 눌러서 지난 결과 보기");
     const list = $("histList");
-    list.replaceChildren(...items.map(it => histRow(it, !C.locked && !busy)));
+    list.replaceChildren(...items.map(it => histRow(it, !C.locked && !busy && !viewMode)));
     if (all && C.roll.lost) list.appendChild(mkSpan("hist-note", "앞의 " + C.roll.lost + "회는 굴림 기록 기능이 생기기 전이라 결과가 남아 있지 않아요."));
   }
   function adoptAll(n) {
@@ -3955,6 +3977,7 @@ window.CocLive = (() => {
     const acts = document.createElement("div");
     const btn = (label, fn, cls) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn small" + (cls ? " " + cls : ""); b.textContent = label; b.addEventListener("click", fn); acts.appendChild(b); };
     btn(expanded.has(e.key) ? "접기" : "펼치기", () => { if (expanded.has(e.key)) expanded.delete(e.key); else expanded.add(e.key); paintBoard(); });
+    btn("전체 시트", () => boardFull(e, c));
     btn("시트로 열기", () => openFromBoard(e, c));
     btn("×", () => removeFromBoard(e, c), "danger");
     td("act", acts).dataset.html2canvasIgnore = "";
@@ -3993,6 +4016,7 @@ window.CocLive = (() => {
     return tr;
   }
   let boardTab = "all";
+  let boardWant = null; // 전체 시트에서 돌아왔을 때 다시 열 탭(실시간 탁은 시트가 조금 늦게 들어와서 잠깐 기다림)
   const tabLabel = c => (c.prof.name || "이름 없음") + (c.prof.player ? "(" + c.prof.player + ")" : "");
   function removeFromBoard(e, c) {
     if (e.src === "live") { liveRemoveRow(e, c); return; }
@@ -4012,7 +4036,7 @@ window.CocLive = (() => {
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", boardTab === key ? "true" : "false");
       build(b);
-      b.addEventListener("click", () => { boardTab = key; paintBoard(); });
+      b.addEventListener("click", () => { boardWant = null; boardTab = key; paintBoard(); });
       return b;
     };
     nav.replaceChildren(mk("all", "sum", b => { b.append("전체 표 "); b.appendChild(Object.assign(document.createElement("small"), { textContent: rows.length + "명" })); }),
@@ -4042,7 +4066,8 @@ window.CocLive = (() => {
     const acts = document.createElement("div");
     acts.className = "kc-acts";
     acts.dataset.html2canvasIgnore = "";
-    const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.textContent = label; b.addEventListener("click", fn); acts.appendChild(b); };
+    const btn = (label, fn, cls) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn small" + (cls ? " " + cls : ""); b.textContent = label; b.addEventListener("click", fn); acts.appendChild(b); return b; };
+    btn("📄 전체 시트 보기", () => boardFull(e, c), "full").title = "이 캐릭터 시트를 통째로(보기 전용) 봐요 — 배경·소지품·기능표의 직업/관심 칸까지";
     btn("시트로 열기", () => openFromBoard(e, c));
     btn(e.src === "live" ? "탁에서 빼기" : "보드에서 빼기", () => removeFromBoard(e, c));
     head.append(h3, badges);
@@ -4082,21 +4107,39 @@ window.CocLive = (() => {
       ["이성", fmt(curOr(c.cur.san, dv.san)) + " / " + fmt(dv.sanmax)], ["행운", fmt(curOr(c.cur.luk, dv.luck)) + " / " + fmt(dv.luck)], ["광기", mad || "없음"]]));
     // 기능: 포인트·성장을 넣었거나 성공 체크한 것, 추가한 기능
     const sk = box("기능 (포인트·성장 넣은 것)");
+    // 직업/관심 포인트를 기능마다 따로(키퍼가 어디에 찍었는지 보게)
+    const sp = spent();
+    const ptsTxt = (label, used, total) => { const x = mkSpan(total != null && used > total ? "over" : "", label + " "); x.appendChild(Object.assign(document.createElement("b"), { textContent: used + " / " + (total == null ? "–" : total) })); return x; };
+    const pts = document.createElement("div");
+    pts.className = "kc-pts";
+    pts.append(ptsTxt("직업 포인트", sp.job, dv.job), ptsTxt("관심 포인트", sp.hobby, dv.hobby));
+    sk.appendChild(pts);
     const rows = [];
-    const line = (label, total, grow, succ) => {
-      const n = document.createElement("span");
-      if (grow) n.appendChild(mkSpan("g", "+" + grow));
-      n.append(label);
-      if (succ) n.appendChild(mkSpan("succ", " ✔성공"));
-      rows.push([n, total == null ? "–" : String(total)]);
-    };
+    const line = (label, x, total) => rows.push({ label, job: x.job || 0, hobby: x.hobby || 0, grow: x.grow || 0, succ: !!x.succ, total });
     SKILLS.forEach(s0 => {
       const x = peekSkill(s0.id);
-      if (x.job || x.hobby || x.grow || x.succ) line(skillLabel(s0), skillTotal(s0), x.grow, x.succ);
-      dupsOf(s0.id).forEach(d => line(extraLabel(d), extraTotal(d), d.grow, d.succ));
+      if (x.job || x.hobby || x.grow || x.succ) line(skillLabel(s0), x, skillTotal(s0));
+      dupsOf(s0.id).forEach(d => line(extraLabel(d), d, extraTotal(d)));
     });
-    c.extra.filter(x => !x.dup).forEach(x => line((extraLabel(x) || "추가 기능") + (x.wsk ? " (무기)" : ""), extraTotal(x), x.grow, x.succ));
-    if (rows.length) sk.appendChild(listOf(rows)); else sk.appendChild(mkSpan("empty-hint", "포인트를 넣은 기능이 없어요."));
+    c.extra.filter(x => !x.dup).forEach(x => line((extraLabel(x) || "추가 기능") + (x.wsk ? " (무기)" : ""), x, extraTotal(x)));
+    if (rows.length) {
+      const t = document.createElement("table");
+      t.className = "kc-sk";
+      t.innerHTML = '<thead><tr><th scope="col">기능</th><th scope="col">직업</th><th scope="col">관심</th><th scope="col">성장</th><th scope="col">합계</th></tr></thead>';
+      const tb = document.createElement("tbody");
+      rows.forEach(r => {
+        const tr = document.createElement("tr");
+        const nm = Object.assign(document.createElement("td"), { className: "nm" });
+        nm.append(r.label);
+        if (r.succ) nm.appendChild(mkSpan("succ", " ✔성공"));
+        tr.appendChild(nm);
+        [[r.job, "j"], [r.hobby, "h"], [r.grow ? "+" + r.grow : 0, "g"]].forEach(([v, cls]) => tr.appendChild(Object.assign(document.createElement("td"), { className: cls + (v ? "" : " zero"), textContent: v ? String(v) : "0" })));
+        tr.appendChild(Object.assign(document.createElement("td"), { className: "tot", textContent: r.total == null ? "–" : String(r.total) }));
+        tb.appendChild(tr);
+      });
+      t.appendChild(tb);
+      sk.appendChild(t);
+    } else sk.appendChild(mkSpan("empty-hint", "포인트를 넣은 기능이 없어요."));
     // 무기
     const wp = box("무기");
     const wrows = c.weapons.filter(w => w.name).map(w => [w.name + (w.dmg ? " · " + w.dmg : ""), fmt(weaponJudge(w)) + (w.mal && !/^[-—–]$/.test(w.mal) ? " (고장 " + w.mal + ")" : "")]);
@@ -4123,6 +4166,7 @@ window.CocLive = (() => {
   function paintBoard() {
     paintBoardViews();
     const rows = boardChars();
+    if (boardWant && Date.now() < boardWant.until && rows.some(x => x.e.key === boardWant.key)) { boardTab = boardWant.key; boardWant = null; }
     if (boardTab !== "all" && !rows.some(x => x.e.key === boardTab)) boardTab = "all";
     paintBoardTabs(rows);
     const one = boardTab === "all" ? null : rows.find(x => x.e.key === boardTab);
@@ -4213,18 +4257,27 @@ window.CocLive = (() => {
   });
 
   // ===== 남은 점수 따라다니기 =====
-  // 기능 표 위 점수 줄이 화면 밖이고 기능 표(또는 직업 정보)가 화면에 있을 때만 띄움
+  // 시트가 열려 있으면 어디를 보든 오른쪽 아래에 띄움(사용자 요청 2026-12-21). 누르면 기능 칸(점수 줄)으로 스크롤
   function showFloat() {
     const f = $("ptFloat");
-    if (!C || boardOpen || $("sheet").hidden) { f.hidden = true; return; }
-    const vh = window.innerHeight || document.documentElement.clientHeight;
-    const pr = $("points").getBoundingClientRect(), gr = $("skgrid").getBoundingClientRect();
-    const pointsSeen = pr.bottom > 0 && pr.top < vh;
-    const skillsSeen = gr.top < vh * 0.85 && gr.bottom > vh * 0.1;
-    f.hidden = pointsSeen || !skillsSeen;
+    f.hidden = !C || boardOpen || $("sheet").hidden || document.documentElement.classList.contains("viewmode");
+    document.documentElement.classList.toggle("pf-on", !f.hidden);
   }
-  window.addEventListener("scroll", showFloat, { passive: true });
-  window.addEventListener("resize", showFloat);
+  // 키퍼 보드·다른 탭 반영 등으로 시트가 숨겨지거나 다시 보일 때
+  new MutationObserver(showFloat).observe($("sheet"), { attributes: true, attributeFilter: ["hidden"] });
+  $("ptFloat").addEventListener("click", () => {
+    const panel = $("points").closest(".panel") || $("points");
+    const se = document.scrollingElement || document.documentElement;
+    const target = Math.max(0, panel.getBoundingClientRect().top + window.scrollY - 12);
+    const before = window.scrollY;
+    if (se.scrollHeight - innerHeight > 40) {
+      window.scrollTo({ top: target, behavior: "smooth" });
+      setTimeout(() => { if (Math.abs(window.scrollY - before) < 2 && Math.abs(target - before) > 2) window.scrollTo(0, target); }, 350);
+    } else {
+      panel.scrollIntoView({ block: "start" }); // 휴대폰 앱처럼 페이지가 스스로 못 움직이는 화면
+    }
+    retrigger($("points"), "flash");
+  });
 
   // ===== 키퍼 추천 기능 =====
   // 키퍼: 「추천 기능 만들기」 → 기능 이름 앞 ☆ 누르기 → 「추천 기능 파일 저장」. 플레이어: 그 파일을 열면 지금 시트에 ★추천 표시
@@ -4463,17 +4516,28 @@ window.CocLive = (() => {
     showShared(obj);
   });
   function showShared(obj) {
+    const sigOk = obj.sig === shareSig(obj);
+    // 굴림 기록은 링크에 없으니 검증 표시는 「보낼 때 검증」 결과 + 링크 서명으로 (verify가 viewOk를 돌려줌)
+    showView(obj.c, {
+      ok: !!obj.ok && sigOk, invonly: true, file: "-공유-",
+      bad: sigOk ? "⚠ 보낸 시트가 검증에 실패했어요" : "⚠ 링크 내용이 바뀌었어요(서명이 안 맞음)",
+      sub: " · 링크로 받은 시트(보기 전용)", noImg: "이미지는 링크에 안 담겨요",
+      back: ["내 시트로 돌아가기", () => { location.hash = ""; location.reload(); }],
+      note: "링크로 받은 시트예요 — 보기 전용이라 고칠 수 없어요(이 브라우저의 시트는 그대로예요). " +
+        (sigOk ? (obj.ok ? "공유 당시 검증 통과. " : "") : "⚠ 링크 내용이 바뀌었어요 — 원래 시트와 다를 수 있어요. ") + "굴림 검증은 JSON 파일로만 확인할 수 있어요.",
+    });
+  }
+  function showView(c0, o) {
     saveNow(); // 내 시트에서 방금 고친 것 먼저 저장(보기 전용 동안은 저장 안 함)
     recEdit = null;
     $("fallback").hidden = true;
     setStatus("");
-    const sigOk = obj.sig === shareSig(obj);
     // 평소 시트처럼 그리기 (book에는 안 넣음)
     gen++;
     rolling.clear();
-    C = normalize(obj.c);
+    C = normalize(c0);
     viewMode = true;
-    viewOk = !!obj.ok && sigOk;
+    viewOk = o.ok;
     $("sheet").hidden = false;
     $("shotFigure").hidden = true;
     document.querySelectorAll("[data-bind]").forEach(el => { const [a, b] = el.dataset.bind.split("."); el.value = (C[a] && C[a][b]) || ""; });
@@ -4487,18 +4551,20 @@ window.CocLive = (() => {
     buildWeapons();
     if (typeof paintScen === "function") paintScen();
     refresh();
-    // 굴림 기록은 링크에 없으니 검증 표시는 「보낼 때 검증」 결과 + 링크 서명으로 (verify가 viewOk를 돌려줌)
-    $("mbBad").textContent = sigOk ? "⚠ 보낸 시트가 검증에 실패했어요" : "⚠ 링크 내용이 바뀌었어요(서명이 안 맞음)";
+    if (o.bad) $("mbBad").textContent = o.bad;
     const mb = $("mbSub");
     if (C.mode !== "all" && !mb.textContent.startsWith("직접 입력")) mb.textContent = "개별 굴림";
-    mb.textContent += " · 링크로 받은 시트(보기 전용)";
-    if (!C.prof.img) $("pimgHint").textContent = "이미지는 링크에 안 담겨요";
+    mb.textContent += o.sub;
+    if (!C.prof.img) $("pimgHint").textContent = o.noImg;
     if (!C.scen.length) $("scenEmpty").textContent = "아직 다녀온 시나리오가 없어요.";
     ["tabs", "toolbar"].forEach(id => { $(id).hidden = true; });
     document.querySelector(".picker").hidden = true;
     $("board").hidden = true;
     $("ptFloat").hidden = true;
-    document.documentElement.classList.add("viewmode", "invonly");
+    document.documentElement.classList.remove("pf-on");
+    document.documentElement.classList.add("viewmode");
+    if (o.invonly) document.documentElement.classList.add("invonly");
+    if (o.kfull) document.documentElement.classList.add("kfull");
     freezeSheet($("sheet"));
     // 위쪽 띠: 투자한 기능만 보기 · 코코포리아 말 · 이미지 · 돌아가기
     const vb = document.createElement("div");
@@ -4506,15 +4572,35 @@ window.CocLive = (() => {
     const bar = document.createElement("div");
     bar.className = "sharebar";
     const btn = (label, fn, pressed) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; if (pressed != null) b.setAttribute("aria-pressed", pressed ? "true" : "false"); b.addEventListener("click", () => fn(b)); bar.appendChild(b); return b; };
-    btn("투자한 기능만 보기", b => { const on = document.documentElement.classList.toggle("invonly"); b.setAttribute("aria-pressed", on ? "true" : "false"); }, true);
+    btn("투자한 기능만 보기", b => { const on = document.documentElement.classList.toggle("invonly"); b.setAttribute("aria-pressed", on ? "true" : "false"); }, !!o.invonly);
     btn("코코포리아 말 (전체)", () => copyText(ccfolia(true), "코코포리아 말(전체)을 복사했어요. 코코포리아 룸에서 Ctrl+V 하면 말이 생겨요."));
     btn("코코포리아 말 (간이)", () => copyText(ccfolia(false), "코코포리아 말(간이)을 복사했어요."));
-    btn("이미지로 저장", () => { if (!busy) saveImage($("sheet"), 1180, (safeName(C.prof.name) || "캐릭터") + "-공유-" + dateStamp() + ".png"); });
-    btn("내 시트로 돌아가기", () => { location.hash = ""; location.reload(); });
-    vb.append(bar, mkSpan("share-note", "링크로 받은 시트예요 — 보기 전용이라 고칠 수 없어요(이 브라우저의 시트는 그대로예요). " +
-      (sigOk ? (obj.ok ? "공유 당시 검증 통과. " : "") : "⚠ 링크 내용이 바뀌었어요 — 원래 시트와 다를 수 있어요. ") + "굴림 검증은 JSON 파일로만 확인할 수 있어요."));
+    btn("이미지로 저장", () => { if (!busy) saveImage($("sheet"), 1180, (safeName(C.prof.name) || "캐릭터") + o.file + dateStamp() + ".png"); });
+    btn(o.back[0], o.back[1]);
+    vb.append(bar, mkSpan("share-note", o.note));
     $("sheet").before(vb);
     window.scrollTo(0, 0);
+  }
+  // 키퍼 보드 → 한 캐릭터 전체 시트(보기 전용, 기능표 직업·관심 칸·굴림 기록까지). 돌아갈 땐 새로 고침 → 같은 보드·탭(boardBack)
+  const KBACK = STORE + ":kback";
+  function boardFull(e, c) {
+    if (busy) return;
+    const ok = withChar(c, () => verify(c).ok); // 보기 전용으로 바꾸기 전에(굴림 기록까지 있는 진짜 검증)
+    try { sessionStorage.setItem(KBACK, JSON.stringify({ view: boardView, tab: boardTab, at: Date.now() })); } catch (err) {}
+    showView(copyOf(c), {
+      ok, kfull: true, file: "-전체-",
+      sub: " · 키퍼 보드에서 연 시트(보기 전용)", noImg: "이미지 없음",
+      back: ["← 키퍼 보드로 돌아가기", () => location.reload()],
+      note: "키퍼 보드에서 연 「" + (c.prof.name || "이름 없음") + "」 전체 시트예요 — 보기 전용이라 고칠 수 없어요(플레이어 시트도, 이 브라우저의 시트도 그대로예요). 기능표의 「직업」「관심」 칸에서 어디에 포인트를 찍었는지 봐요.",
+    });
+  }
+  function boardBack() {
+    let k = null;
+    try { k = JSON.parse(sessionStorage.getItem(KBACK) || "null"); sessionStorage.removeItem(KBACK); } catch (err) {}
+    if (!k || !(Date.now() - k.at < 6 * 3600e3)) return;
+    boardView = k.view || "";
+    boardWant = k.tab && k.tab !== "all" ? { key: k.tab, until: Date.now() + 15000 } : null;
+    if (boardOpen) paintBoard(); else setBoard(true);
   }
 
   // ===== 캐릭터 메이킹 링크 =====
@@ -5723,6 +5809,7 @@ window.CocLive = (() => {
   liveStart();
   if (location.hash === "#board") setBoard(true);
   else liveBoardFromHash();
+  boardBack();
   openMakeFromHash();
   openShareFromHash();
   // 이미 열린 시트에서 공유 링크를 또 열면(주소 # 뒤만 바뀜) 새로 읽기
