@@ -4520,7 +4520,7 @@ window.CocLive = (() => {
     const btn = (label, fn, cls) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn small" + (cls ? " " + cls : ""); b.textContent = label; b.addEventListener("click", fn); acts.appendChild(b); return b; };
     btn("📄 전체 시트 보기", () => boardFull(e, c), "full").title = "이 캐릭터 시트를 통째로(보기 전용) 봐요 — 배경·소지품·기능표의 직업/관심 칸까지";
     btn("시트로 열기", () => openFromBoard(e, c));
-    btn(e.src === "live" ? "탁에서 빼기" : "보드에서 빼기", () => removeFromBoard(e, c));
+    btn(e.src === "live" ? "세션에서 내보내기" : "보드에서 빼기", () => removeFromBoard(e, c));
     head.append(h3, badges);
     if (meta) head.appendChild(mkSpan("kc-meta", meta));
     if (c.prof.quote) head.appendChild(mkSpan("kc-meta", "「" + c.prof.quote + "」"));
@@ -5364,6 +5364,22 @@ window.CocLive = (() => {
     liveFreshSet(id, null); // 한 번 바뀌면 다시는 「손 안 댐」이 아님
     return false;
   }
+  // 빈 시트(이름·능력치·굴림·기능 포인트·무기·시나리오가 하나도 없음): 키퍼 보드·플레이어 보드에 안 올리고 보드에서도 숨김(2026-12-21 사용자 결정)
+  // — 「손 안 댐」 표시가 생기기 전에 링크로 만든 빈 시트가 페이지를 열 때마다 「이름 없음」으로 다시 올라가던 것
+  function liveEmpty(c) {
+    if (!c || c.locked) return false;
+    const p = c.prof || {};
+    if (["name", "orig", "player", "job", "age", "sex", "quote"].some(k => String(p[k] || "").trim()) || p.img) return false;
+    if (Object.values(c.ab || {}).some(a => a && a.v != null)) return false;
+    if ((c.roll && c.roll.count) || (Array.isArray(c.ehist) && c.ehist.length)) return false;
+    // 무기는 새 시트에 기본으로 들어가는 것(7판 「비무장」)은 빼고
+    const defW = new Set((blankChar(c.mode).weapons || []).map(w => w && w.name).filter(Boolean));
+    if ((c.scen || []).length || (c.weapons || []).some(w => w && w.name && !defW.has(w.name))) return false;
+    if (c.occ || [c.back, c.notes].some(o => o && typeof o === "object" && Object.values(o).some(v => typeof v === "string" && v.trim()))) return false; // 직업 고름·배경·메모
+    if (Object.values(c.skills || {}).some(s => s && (s.job || s.hobby || s.grow))) return false;
+    if ((c.extra || []).some(x => x && (x.job || x.hobby || x.grow || (!x.dup && String(x.name || "").trim())))) return false;
+    return true;
+  }
   function liveTouch() {
     // 연동 중인 시트 + (구글 로그인했으면) 지금 고치는 시트 — 계정 백업의 「어느 쪽이 최신」 비교에도 씀
     const ids = new Set(Object.keys(liveMap));
@@ -5388,7 +5404,7 @@ window.CocLive = (() => {
   function livePushAll() {
     Object.entries(liveMap).forEach(([id, v]) => {
       const c = book.chars[id];
-      if (!c || v.off || liveFresh(id)) return;
+      if (!c || v.off || liveFresh(id) || liveEmpty(c)) return; // 빈 시트는 안 올림
       const s = liveSent[id] || (liveSent[id] = {});
       s.busy = true;
       const slow = setTimeout(() => { if (s.busy) paintLive(); }, 400);
@@ -5431,7 +5447,7 @@ window.CocLive = (() => {
     setLive(id, null);
     liveKickedSet(id, v.t);
     paintLive();
-    setStatus("키퍼가 " + (v.title ? "「" + v.title + "」 " : "") + "탁에서 「" + ((c && c.prof.name) || "이름 없음") + "」을(를) 뺐어요. 시트는 이 브라우저에 그대로 있고, 이제 그 탁 키퍼 보드에는 안 올라가요.", true);
+    setStatus("키퍼가 " + (v.title ? "「" + v.title + "」 " : "") + "세션에서 「" + ((c && c.prof.name) || "이름 없음") + "」을(를) 내보냈어요. 시트는 이 브라우저에 그대로 있고, 이제 그 세션 키퍼 보드에는 안 올라가요.", true);
   }
   function liveConnect(c, t, title) {
     if (!LIVE || !c || !LIVE_T_RE.test(t)) return false;
@@ -5672,7 +5688,8 @@ window.CocLive = (() => {
       if (!p || x.u > p.u || (x.u === p.u && x.at > p.at)) best.set(x.cid, x);
     });
     const rows = [...best.values()].sort((a, b) => (a.c.createdAt || 0) - (b.c.createdAt || 0))
-      .map(x => ({ e: { key: "L:" + t + ":" + x.cid, src: "live", t, uid: x.uid, cid: x.cid, at: x.at }, c: normalize(x.c) }));
+      .map(x => ({ e: { key: "L:" + t + ":" + x.cid, src: "live", t, uid: x.uid, cid: x.cid, at: x.at }, c: normalize(x.c) }))
+      .filter(x => !liveEmpty(x.c)); // 빈 시트(예전에 올라간 「이름 없음 –」)는 숨김
     liveRows[t] = { rows, other: others.size, err: "", loading: false, locked: !!(liveRows[t] && liveRows[t].locked), share: !!(liveRows[t] && liveRows[t].share), shares: (liveRows[t] && liveRows[t].shares) || null };
     livePublish(t);
     liveRepaint();
@@ -5689,8 +5706,8 @@ window.CocLive = (() => {
   async function liveRemoveRow(e, c) {
     if (!LIVE || busy) return;
     // 2026-12-21 사용자 요청: 지워도 플레이어의 캐릭터 시트는 그대로, 이 세션(탁)에서만 나가게
-    if (!(await askConfirm("「" + (c.prof.name || "이름 없음") + "」을(를) 이 탁에서 뺄까요?", "이 탁의 키퍼 보드·플레이어 보드에서 빠지고, 플레이어 시트도 이 탁과 연결이 끊겨 다시 올라오지 않아요. 플레이어 브라우저의 캐릭터 시트는 지워지지 않고 그대로 남아요. 플레이어가 메이킹 링크로 다시 참가하면(확인을 한 번 거쳐) 다시 들어와요.", "탁에서 빼기", true))) return;
-    LIVE.kickChar(e.t, e.uid, e.cid).then(() => setStatus("「" + (c.prof.name || "이름 없음") + "」을(를) 탁에서 뺐어요. 플레이어 시트는 그대로예요."), err => setStatus("빼지 못했어요 — " + LIVE.why(err), true));
+    if (!(await askConfirm("「" + (c.prof.name || "이름 없음") + "」을(를) 이 세션에서 내보낼까요?", "이 세션의 키퍼 보드·플레이어 보드에서 빠지고, 플레이어 시트도 이 세션과 연결이 끊겨 다시 올라오지 않아요. 플레이어 브라우저의 캐릭터 시트는 지워지지 않고 그대로 남아요. 플레이어가 메이킹 링크로 다시 참가하면(확인을 한 번 거쳐) 다시 들어와요.", "세션에서 내보내기", true))) return;
+    LIVE.kickChar(e.t, e.uid, e.cid).then(() => setStatus("「" + (c.prof.name || "이름 없음") + "」을(를) 세션에서 내보냈어요. 플레이어 시트는 그대로예요."), err => setStatus("빼지 못했어요 — " + LIVE.why(err), true));
   }
   const liveTitle = tb => (tb.title || "이름 없음") + (liveTables.some(x => x !== tb && x.title === tb.title) ? " (코드 " + tb.t.slice(0, 4) + ")" : "");
   function paintBoardViews() {
@@ -5834,7 +5851,7 @@ window.CocLive = (() => {
       bookDropBlank();
       addChar(c);
       liveConnect(c, tb.t, tb.title);
-      setStatus("새 KPC 시트를 만들어 " + name + " 탁에 올렸어요. 이름·능력치를 채우면 키퍼 보드에 바로 반영돼요. (키퍼 보드는 오른쪽 위 「키퍼 보드」)");
+      setStatus("새 KPC 시트를 만들어 " + name + " 탁에 연결했어요. 이름이나 능력치를 채우면 그때부터 키퍼 보드에 나타나요. (키퍼 보드는 오른쪽 위 「키퍼 보드」)");
     };
     d.showModal();
   }
@@ -6211,7 +6228,7 @@ window.CocLive = (() => {
       refresh();
       restored = true;
     }
-    if (kicked && !(await askConfirm("키퍼가 이 탁에서 뺀 시트예요", "「" + (book.chars[id].prof.name || "이름 없음") + "」을(를) 이 탁에 다시 참가시킬까요? 「시트만 열기」를 누르면 키퍼 보드엔 안 올라가요.", "다시 참가", false, "시트만 열기"))) { mkDone(); setStatus("시트만 열었어요 — 키퍼 보드에는 안 올라가요."); return; }
+    if (kicked && !(await askConfirm("키퍼가 이 세션에서 내보낸 시트예요", "「" + (book.chars[id].prof.name || "이름 없음") + "」을(를) 이 세션에 다시 참가시킬까요? 「시트만 열기」를 누르면 키퍼 보드엔 안 올라가요.", "다시 참가", false, "시트만 열기"))) { mkDone(); setStatus("시트만 열었어요 — 키퍼 보드에는 안 올라가요."); return; }
     // 멈췄거나 연동이 빠졌던 시트면 다시 이어 줌(다른 탁으로 옮긴 시트는 그대로 둠)
     const back = !!(m.t && LIVE && !liveOf(id) && (!liveMap[id] || liveMap[id].t === m.t) && liveConnect(book.chars[id], m.t, m.title));
     mkDone();
