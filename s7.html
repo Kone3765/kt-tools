@@ -1068,7 +1068,7 @@ window.CocLive = (() => {
   const T_RE = /^[A-Za-z0-9_-]{8,24}$/, K_RE = /^[A-Za-z0-9_-]{16,40}$/;
   const why = e => {
     const s = String((e && (e.code || e.message)) || e || "");
-    if (/TABLE_CLOSED/.test(s)) return "키퍼가 이 세션을 잠갔어요 — 이제 고친 내용은 이 세션으로 안 가요. 다른 세션에 데려가려면 그 세션의 메이킹 링크를 열고 「이 캐릭터로 참가」를 고르세요";
+    if (/TABLE_CLOSED/.test(s)) return "키퍼가 이 세션을 종료했어요 — 이제 고친 내용은 이 세션으로 안 가요. 다른 세션에 데려가려면 그 세션의 메이킹 링크를 열고 「이 캐릭터로 참가」를 고르세요";
     if (/permission|PERMISSION_DENIED/i.test(s)) return "권한이 없어요(세션이 없거나 키가 틀렸어요)";
     if (/network|offline|unavailable|Failed to fetch/i.test(s)) return "인터넷 연결을 확인해 주세요";
     if (/admin-restricted|operation-not-allowed/i.test(s)) return "Firebase에서 이 로그인 방법이 꺼져 있어요";
@@ -1891,6 +1891,48 @@ window.CocLive = (() => {
       forgetSync(cid);
     } catch (e) { if (was === undefined) bkDead.delete(cid); else bkDead.set(cid, was); throw e; }
   }
+  // 세션 목록 한 칸의 초대 링크(2026-12-23 사용자 요청: 놓친 링크를 키퍼 보드에서 다시 복사).
+  // mk = 메이킹 링크에서 세션 코드·이름을 뺀 나머지(판·굴리기 방식·추천·하우스룰), mt = 적은 때, mn = 1 아직 안 보낸 링크(메이킹 링크 페이지에서 고치는 대로 따라감)
+  const MK_PART = /^[67][ae](?:\.[A-Za-z0-9_-]*){0,3}$/;
+  // 여러 곳의 것 중 늦게 적은 것. 없거나 깨졌으면 {}
+  function mkPart(...xs) {
+    const at = o => Number(o.mt) || 0;
+    const x = xs.filter(o => o && typeof o.mk === "string" && o.mk.length <= 3000 && MK_PART.test(o.mk)).sort((a, b) => at(b) - at(a) || (a.mk < b.mk ? 1 : a.mk > b.mk ? -1 : 0))[0];
+    return x ? Object.assign({ mk: x.mk, mt: at(x) }, x.mn ? { mn: 1 } : {}) : {};
+  }
+  // x의 링크가 더 늦으면 o에 옮겨 적음 → 바뀌었는지
+  function mkMerge(o, x) {
+    const m = mkPart(o, x);
+    if (!m.mk || (o.mk === m.mk && (Number(o.mt) || 0) === m.mt)) return false;
+    delete o.mn;
+    Object.assign(o, m);
+    return true;
+  }
+  // ===== 메이킹 링크 주소(2026-12-23) =====
+  // s7.html?join#mk3.<세션 코드>.<판><방식>.<추천>.<전문 분야>.<하우스룰>.<세션 이름>.<확인 글자 5자> — 빈 칸은 0, 끝의 빈 칸은 뺌.
+  // 메시지로 보낸 링크가 끝이 잘리거나 뒤에 글자가 붙으면 말없이 내 캐릭터만 떴음 → 확인 글자로 끝까지 왔는지 알고, 붙은 글자는 떼고 읽음.
+  // ?join = # 뒤가 통째로 빠져도 메이킹 링크였던 걸 알게. 그 전에 보낸 mk1·mk2 링크(확인 글자 없음)도 계속 읽음
+  const mkSum = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (((h ^ (h >>> 15)) >>> 0) % 60466176).toString(36).padStart(5, "0"); };
+  // part = <판><방식>[.<추천>.<전문 분야>.<하우스룰>], title = 세션 이름(base64url)
+  function mkURL(t, part, title) {
+    const segs = part.split(".").concat("", "", "").slice(0, 4).concat(title || "").map(x => x || "0");
+    while (segs[segs.length - 1] === "0") segs.pop();
+    const s = "mk3." + t + "." + segs.join(".") + ".";
+    return new URL("s" + part[0] + ".html?join", location.href).href + "#" + s + mkSum(s);
+  }
+  // 주소의 # 뒤 → 옛 모양(#mk1… / #mk2…)으로 맞춘 글. 메이킹 링크가 아니거나 잘렸으면 ""
+  function mkRead(hash) {
+    const s = (String(hash).match(/^#(mk[123]\.[A-Za-z0-9_.-]*)/) || [])[1] || "";
+    if (s.startsWith("mk3.")) {
+      for (let n = s.length; n > 20; n--) {
+        const m = s[n - 6] === "." && s.slice(0, n).match(/^mk3\.([A-Za-z0-9_-]{8,24}\.[67][ae](?:\.[A-Za-z0-9_-]+){0,4})\.[0-9a-z]{5}$/);
+        if (m && mkSum(s.slice(0, n - 5)) === s.slice(n - 5, n)) return "#mk2." + m[1].split(".").map(x => (x === "0" ? "" : x)).join(".");
+      }
+      return "";
+    }
+    const m = s.match(/^(?:mk1\.[67][ae](?:\.[A-Za-z0-9_-]*){0,3}|mk2\.[A-Za-z0-9_-]{8,24}\.[67][ae](?:\.[A-Za-z0-9_-]*){0,4})/);
+    return m ? "#" + m[0].replace(/\.+$/, "") : "";
+  }
   // 키퍼 세션 목록: { list: [{t,k,title,at}], gone: [지운 세션 코드] }
   async function loadAcctTables() {
     await loadAuth();
@@ -1905,7 +1947,9 @@ window.CocLive = (() => {
     const u = googleUser();
     if (!u) return;
     const { D, db } = authNow;
-    await D.set(D.ref(db, "ut/" + u.uid), JSON.stringify(obj));
+    let s = JSON.stringify(obj);
+    if (s.length > 29000 && Array.isArray(obj.list)) s = JSON.stringify(Object.assign({}, obj, { list: obj.list.map(o => Object.assign({}, o, { mk: undefined, mt: undefined, mn: undefined })) })); // 한 칸 한도(30000자)에 가까우면 초대 링크부터 뺌 — 세션 열쇠가 먼저
+    await D.set(D.ref(db, "ut/" + u.uid), s);
   }
 
   // 서버와 연결돼 있는지
@@ -1978,7 +2022,7 @@ window.CocLive = (() => {
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
   return { held, secNew, helpButton, boardLink, toOpener, plainClick, winName, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
-    onAccount, googleLogin, logout, backupChar, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
+    onAccount, googleLogin, logout, backupChar, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
 <script>
@@ -5494,7 +5538,7 @@ window.CocLive = (() => {
   }
   function openMakeFromHash() {
     const m = parseMk(location.hash);
-    if (!m) return false;
+    if (!m) return mkBroken();
     if (m.ed !== "7") { setStatus("이 캐릭터 메이킹 링크는 " + m.ed + "판 시트용이에요. " + m.ed + "판 시트 페이지에서 열어 주세요.", true); return true; }
     const token = m.token, mode = m.mode === "a" ? "all" : "each";
     const have = mkFind(m);
@@ -5544,7 +5588,7 @@ window.CocLive = (() => {
         (live ? " 이름을 쓰거나 주사위를 굴리면 그때부터 키퍼 보드에 실시간으로 올라가요." : ""));
     };
     // 이 브라우저에 캐릭터가 있으면 「기존 캐릭터로 참가 / 새 캐릭터 만들기」부터 물어봄(sheet_live.js)
-    if (m.t && LIVE) mkRecover(m, make); else mkPickExisting(m, make);
+    if (m.t && LIVE) mkRecover(m, make); else mkNoTable(m, () => mkPickExisting(m, make));
     return true;
   }
 
@@ -5861,7 +5905,7 @@ window.CocLive = (() => {
   function loadLiveTables() {
     try {
       const x = JSON.parse(localStorage.getItem(LIVE_TABLES_KEY) || "[]");
-      liveTables = Array.isArray(x) ? x.filter(liveOk).map(o => ({ t: o.t, k: o.k, title: String(o.title || "").slice(0, 40), tat: Number(o.tat) || 0, at: Number(o.at) || 0, ed: o.ed === "6" || o.ed === "7" ? o.ed : "" })) : [];
+      liveTables = Array.isArray(x) ? x.filter(liveOk).map(o => Object.assign({ t: o.t, k: o.k, title: String(o.title || "").slice(0, 40), tat: Number(o.tat) || 0, at: Number(o.at) || 0, ed: o.ed === "6" || o.ed === "7" ? o.ed : "" }, LIVE ? LIVE.mkPart(o) : {})) : [];
     } catch (e) { liveTables = []; }
   }
   // 「서버에서 지우기」 한 세션 코드(이 브라우저. 2026-12-22 전엔 「목록에서 빼기」도) — 나중에 로그인하거나 메이킹 링크 페이지를 열어도 다시 들어오지 않게
@@ -6107,7 +6151,7 @@ window.CocLive = (() => {
   }
   // 잠긴 세션이라 다시 참가하지 못함 → 「방금 참가함」을 뗌(잠긴 동안 내보내면 잠금을 풀어도 안 들어가게).
   // 단 인터넷이 끊겼거나 막 이어진 참이거나 방금 참가했으면 「잠김」이 옛 소식일 수 있어(키퍼가 막 풀었음) 몇 초 뒤에 다시 보고 정함
-  const LIVE_SHUT_TEXT = "다시 참가하지 못했어요 — 키퍼가 이 세션을 잠갔어요. 키퍼가 잠금을 풀면 링크로 다시 들어와 주세요.";
+  const LIVE_SHUT_TEXT = "다시 참가하지 못했어요 — 키퍼가 이 세션을 종료했어요. 키퍼가 세션을 다시 열면 링크로 들어와 주세요.";
   var liveConnAt = 0, liveShutT = {}, liveReAt = {}, liveShutOut = {}; // liveReAt = 이 창에서 참가한 때, liveShutOut = 잠겨서 못 들어간 세션
   function liveReShut(id, t) {
     if (!liveReOn(id, t)) return;
@@ -6793,14 +6837,14 @@ window.CocLive = (() => {
       h.append(el("b", { textContent: liveTitle(x) }));
       if (cls === "new") tag("최근", "on");
       if (x.ed) tag(x.ed + "판");
-      if (cls === "shut") tag("🔒 잠김");
+      if (cls === "shut") tag("종료");
       e.append(h, el("small", { textContent: when(x) }));
       return e;
     };
     const grid = (list, cls) => { const g = el("div", { className: "tl-grid" }); g.append(...list.map((x, i) => card(x, cls(i)))); return g; };
     const row = el("div", { className: "tl-row" });
     row.append(el("a", { className: "btn", href: "mk.html", textContent: "＋ 새 세션 (메이킹 링크)" }));
-    if (shut.length) { const b = btn(old ? "지난 세션 접기 ▴" : "지난 세션 " + shut.length + " ▾", () => { boardOld = !old; paintBoard(); }); b.setAttribute("aria-expanded", old ? "true" : "false"); row.append(b); }
+    if (shut.length) { const b = btn(old ? "종료한 세션 접기 ▴" : "종료한 세션 " + shut.length + " ▾", () => { boardOld = !old; paintBoard(); }); b.setAttribute("aria-expanded", old ? "true" : "false"); row.append(b); }
     if (board.length) row.append(btn("모아 둔 파일 " + board.length + "명", () => boardGo(BOARD_FILES)));
     box.replaceChildren(open.length ? grid(open, i => (i === 0 && open.length > 1 ? "new" : "")) : mkSpan("empty-hint", "진행 중인 세션이 없어요."), row, ...(old && shut.length ? [grid(shut, () => "shut")] : []));
   }
@@ -6889,6 +6933,23 @@ window.CocLive = (() => {
   const liveSheetBase = () => location.href.split("#")[0];
   const liveBoardSeg = tb => "#board." + tb.t + "." + tb.k + (tb.title ? "." + b64u(new TextEncoder().encode(tb.title)) : "");
   const liveBoardLink = tb => liveSheetBase() + liveBoardSeg(tb);
+  // 플레이어에게 보내는 메이킹 링크를 다시 복사(2026-12-23 사용자 요청): 메이킹 링크 페이지가 세션 목록에 적어 둔 것(tb.mk),
+  // 없으면(예전에 만든 세션·다른 키퍼의 세션) 그 링크로 시트를 만든 플레이어의 것(c.mk) 중 새것. 그것도 없으면 메이킹 링크 페이지에서 그 세션을 골라 줌
+  function liveInviteCopy(tb, rows) {
+    let mk = tb.mk || "";
+    if (!mk) rows.slice().sort((a, b) => (b.c.createdAt || 0) - (a.c.createdAt || 0)).some(x => {
+      const m = typeof x.c.mk === "string" ? parseMk("#" + x.c.mk) : null;
+      if (m && m.t === tb.t) mk = [m.ed + m.mode].concat(m.segs.slice(0, 3)).join(".");
+      return !!mk;
+    });
+    if (!mk) { location.href = "mk.html#t." + tb.t; return; }
+    copyText(LIVE.mkURL(tb.t, mk, tb.title ? b64u(new TextEncoder().encode(tb.title)) : ""), "초대 링크(메이킹 링크)를 복사했어요. 플레이어에게 보내세요.");
+    if (!tb.mn) return;
+    delete tb.mn; // 이제 보낸 링크 — 메이킹 링크 페이지에서 화면만 고쳐서는 안 바뀜
+    tb.mt = Math.max(Date.now(), tb.mt + 1);
+    if (!tb.ed) tb.ed = mk[0];
+    saveLiveTables();
+  }
   const liveBoardUrl = (tb, ed) => new URL("s" + (ed || tb.ed) + ".html", location.href).href + liveBoardSeg(tb); // 그 판 시트 페이지에서 엶
   async function liveRemoveRow(e, c) {
     if (!LIVE || busy) return;
@@ -6926,10 +6987,11 @@ window.CocLive = (() => {
     head.appendChild(Object.assign(document.createElement("b"), { textContent: "세션 · " + (tb.title || "이름 없음") }));
     const bad = !!r.err || liveOffline();
     head.appendChild(mkSpan("live-st" + (bad ? " bad" : ""), r.err ? "⚠ " + r.err : liveOffline() ? "○ 오프라인 — 다시 연결되면 이어서 받아요" : r.loading ? "불러오는 중…" :
-      r.locked ? "🔒 잠김 · " + r.rows.length + "명 — 잠갔을 때의 시트예요(고쳐도 안 바뀜)" : "● 실시간 · " + r.rows.length + "명"));
+      r.locked ? "종료한 세션 · " + r.rows.length + "명 — 종료할 때의 시트예요(고쳐도 안 바뀜)" : "● 실시간 · " + r.rows.length + "명"));
     const acts = document.createElement("div");
     acts.className = "rb-row";
     const btn = (label, fn, cls) => { const b = Object.assign(document.createElement("button"), { type: "button", className: "btn small" + (cls ? " " + cls : ""), textContent: label }); b.addEventListener("click", fn); acts.appendChild(b); };
+    if (!r.locked) btn("초대 링크 복사", () => liveInviteCopy(tb, r.rows)); // 잠근 세션 링크로는 못 들어옴
     btn("키퍼 보드 링크 복사", () => copyText(liveBoardLink(tb), "키퍼 보드 링크를 복사했어요. 다른 기기에서 열면 이 세션 보드가 열려요 — 플레이어에겐 보내지 마세요(이 링크가 있으면 세션의 시트를 다 볼 수 있어요)."));
     const name = "「" + (tb.title || "이름 없음") + "」";
     if (r.rows.length) { liveGrowInput(tb.t); btn("📜 세션 로그로 성장 체크", () => liveGrowPick(tb.t)); }
@@ -6954,13 +7016,14 @@ window.CocLive = (() => {
       LIVE.setShare(tb.t, on).then(() => setStatus(name + " 세션의 플레이어 보드를 " + (on ? "켰어요. 플레이어는 시트 맨 위 「👥 플레이어 보드」에서 봐요." : "껐어요. 이제 서로 못 봐요.")), err => setStatus("바꾸지 못했어요 — " + LIVE.why(err), true));
     });
     acts.appendChild(sh);
-    if (!r.locked) btn("🔒 세션 잠그기", async () => {
-      if (!(await askConfirm(name + " 세션을 잠글까요?", "세션이 끝났을 때 쓰세요. 지금 시트들이 이 보드에 그대로 남고, 플레이어가 나중에 시트를 고쳐도(성장·다른 키퍼 세션에 데려가기 등) 이 세션엔 안 올라와요. 「잠금 풀기」로 되돌릴 수 있어요.", "잠그기"))) return;
-      LIVE.lockTable(tb.t, true).then(() => setStatus(name + " 세션을 잠갔어요. 보드엔 지금 시트가 남아요."), err => setStatus("잠그지 못했어요 — " + LIVE.why(err), true));
+    // 「세션 종료」 = 세션을 잠금(2026-12-23 사용자 요청으로 이름 바꿈, 전엔 「세션 잠그기」·「잠금 풀기」)
+    if (!r.locked) btn("세션 종료", async () => {
+      if (!(await askConfirm(name + " 세션을 종료할까요?", "시나리오가 끝났을 때 누르세요. 지금 시트들은 이 보드에 그대로 남고, 플레이어가 나중에 시트를 고쳐도(성장·다른 키퍼 세션에 데려가기 등) 여기엔 안 올라와요. 세션 목록의 「종료한 세션」으로 옮겨지고, 「세션 다시 열기」로 되돌릴 수 있어요.", "종료하기"))) return;
+      LIVE.lockTable(tb.t, true).then(() => setStatus(name + " 세션을 종료했어요. 보드엔 지금 시트가 남아요."), err => setStatus("종료하지 못했어요 — " + LIVE.why(err), true));
     });
-    else btn("잠금 풀기", async () => {
-      if (!(await askConfirm(name + " 세션 잠금을 풀까요?", "플레이어가 시트를 다시 열거나 고치면 이 보드로 올라와요(잠근 동안 고친 것까지).", "잠금 풀기"))) return;
-      LIVE.lockTable(tb.t, false).then(() => setStatus(name + " 세션 잠금을 풀었어요."), err => setStatus("풀지 못했어요 — " + LIVE.why(err), true));
+    else btn("세션 다시 열기", async () => {
+      if (!(await askConfirm(name + " 세션을 다시 열까요?", "플레이어가 시트를 열거나 고치면 이 보드로 다시 올라와요(종료한 뒤에 고친 것까지).", "다시 열기"))) return;
+      LIVE.lockTable(tb.t, false).then(() => setStatus(name + " 세션을 다시 열었어요."), err => setStatus("다시 열지 못했어요 — " + LIVE.why(err), true));
     });
     btn("서버에서 지우기", async () => {
       // 다른 키퍼도 보는 세션을 모르고 지우지 않게 「내 목록에서만 빼기」도 같은 창에(2026-12-22)
@@ -6981,6 +7044,7 @@ window.CocLive = (() => {
       liveTables = liveTables.filter(x => x.t !== tb.t); saveLiveTables(tb.t); liveUnwatch(tb.t); boardGo(BOARD_LIST);
       setStatus(name + " 세션을 서버에서 지웠어요.");
     }, "danger");
+    acts.lastChild.style.marginLeft = "auto"; // 도구 줄의 「삭제」처럼 오른쪽 끝에 떨어뜨려 둠
     const parts = [head, acts];
     if (r.share) {
       const row = document.createElement("div");
@@ -7111,7 +7175,8 @@ window.CocLive = (() => {
   }
   // 키퍼 보드 링크(#board.<세션>.<키>[.<세션 이름>])로 열기
   function liveBoardFromHash() {
-    const m = location.hash.match(/^#board\.([A-Za-z0-9_-]{8,24})\.([A-Za-z0-9_-]{16,40})(?:\.([A-Za-z0-9_-]*))?$/);
+    const h = (location.hash.match(/^#board\.[A-Za-z0-9_.-]*/) || [""])[0].replace(/\.+$/, ""), m = h.match(/^#board\.([A-Za-z0-9_-]{8,24})\.([A-Za-z0-9_-]{16,40})(?:\.([A-Za-z0-9_-]*))?$/);
+    if (h && !m && LIVE) { mkDone(); setStatus("키퍼 보드 링크 끝이 잘렸어요 — 링크를 끝까지 복사해서 다시 열어 주세요.", true); }
     if (!m || !LIVE) return false;
     const title = liveTitleOf(m[3]);
     loadLiveTables();
@@ -7353,6 +7418,7 @@ window.CocLive = (() => {
   // 고르기 → "ok" / "no" / "more" / null(닫음). no·more가 비면 그 단추는 안 나옴. 앞에 묻던 게 남아 있으면 그건 닫은 걸로
   var mkAskEnd = null;
   function mkAsk(title, body, ok, no, more) {
+    mkWaitOff();
     if (mkAskEnd) mkAskEnd(null);
     let d = $("mkAskDlg");
     if (!d) {
@@ -7382,10 +7448,57 @@ window.CocLive = (() => {
       $("mkaOk").focus();
     });
   }
-  const mkLater = () => setStatus("아직 아무것도 안 만들었어요 — 이 페이지를 새로 고침하면 다시 물어봐요.");
+  const mkLater = () => { mkWaitOff(); setStatus("아직 아무것도 안 만들었어요 — 이 페이지를 새로 고침하면 다시 물어봐요."); };
+  // 메이킹 링크로 왔는데 뒤가 잘렸거나 깨져서 못 읽음(2026-12-23: 말없이 쓰던 내 캐릭터만 보였음)
+  function mkBroken() {
+    if (!/^#mk/.test(location.hash) && !(mkJoinURL && !location.hash)) return false;
+    mkDone();
+    setStatus("세션 링크가 잘려서 참가하지 못했어요 — 링크를 끝까지 복사해서 다시 열어 주세요.", true);
+    mkAsk("세션 링크가 잘렸어요", "링크가 끝까지 오지 않아서 아직 세션에 참가하지 못했어요. 받은 메시지를 끝까지 펼친 다음(카카오톡은 「전체보기」) 링크를 다시 눌러 주세요. 그래도 이 창이 뜨면 키퍼에게 링크만 따로 보내 달라고 해 주세요.", "알겠어요");
+    return true;
+  }
+  // 링크로 왔는데 참가할 수 없음: 작은 안내 글로만 알리면 내 캐릭터만 보여서 링크가 고장난 줄 앎(2026-12-23)
+  function mkFail(title, body) {
+    mkDone();
+    setStatus(body, true);
+    mkAsk(title, body, "알겠어요");
+  }
+  // 세션이 빠진 링크(mk1): 예전 메이킹 링크 페이지에서 세션이 만들어지기 전에 복사하면 나갔음. 말없이 새 시트만 만들면 키퍼 보드에 안 올라가는 걸 모름(2026-12-23)
+  async function mkNoTable(m, go) {
+    const v = LIVE ? await mkAsk("세션이 빠진 링크예요", (m.title ? "「" + m.title + "」 " : "") + "이 링크로는 세션에 참가할 수 없어요. 키퍼에게 링크를 다시 복사해서 보내 달라고 해 주세요. 세션 없이 시트만 만들 수도 있어요.", "알겠어요", "시트만 만들기") : "no";
+    if (v === "no") go(); else { mkDone(); setStatus("세션이 빠진 링크라 참가하지 못했어요 — 키퍼에게 새 링크를 받아 주세요.", true); }
+  }
+  // 링크를 열면 서버에 물어보는 몇 초 동안 이 창부터(2026-12-23: 그동안 쓰던 내 캐릭터만 보여서 링크가 안 열린 줄 알았음). 다음 창이 뜨거나 끝나면 저절로 닫힘
+  var mkWaitT = 0;
+  function mkWaitOn(m) {
+    let d = $("mkWaitDlg");
+    if (!d) {
+      d = document.createElement("dialog");
+      d.className = "dlg";
+      d.id = "mkWaitDlg";
+      d.setAttribute("aria-labelledby", "mkwTitle");
+      d.innerHTML = '<h2 id="mkwTitle"></h2><p id="mkwBody"></p>';
+      document.body.appendChild(d);
+      dlgX(d, mkWaitOff);
+      d.tabIndex = -1;
+      d.style.outline = "none";
+    }
+    $("mkwTitle").textContent = (m.title ? "「" + m.title + "」 " : "") + "세션을 여는 중…";
+    $("mkwBody").textContent = "잠깐만 기다려 주세요.";
+    clearTimeout(mkWaitT);
+    mkWaitT = setTimeout(() => { $("mkwBody").textContent = "인터넷이 느린가 봐요 — 이어지면 참가할지 물어볼게요. 이 창을 닫고 시트를 먼저 봐도 돼요."; }, 5000);
+    if (!d.open) d.showModal();
+    d.focus(); // ×에 굵은 테두리가 안 보이게
+  }
+  function mkWaitOff() {
+    clearTimeout(mkWaitT);
+    const d = $("mkWaitDlg");
+    if (d && d.open) d.close();
+  }
   // more = 이미 참가한 세션에 하나 더 넣는 중. → 캐릭터 id / ""(새 캐릭터) / null(닫음)
   var mkPickEnd = null;
   function mkPickDlg(m, ids, more) {
+    mkWaitOff();
     if (mkPickEnd) mkPickEnd(null);
     let d = $("mkPickDlg");
     if (!d) {
@@ -8207,10 +8320,11 @@ window.CocLive = (() => {
     $("gsAdd").disabled = !p.skills.length && !Object.keys(p.ab).length;
   }
 
-  // ---- 메이킹 링크 읽기: mk1(세션 없음) / mk2(세션 코드 + 마지막에 세션 이름) ----
+  // ---- 메이킹 링크 읽기: mk1(세션 없음) / mk2(세션 코드 + 마지막에 세션 이름) / mk3(mk2 + 확인 글자, live.js mkRead가 mk2 모양으로 맞춰 줌) ----
   const MK_RE = /^#(mk1\.([67])([ae])((?:\.[A-Za-z0-9_-]*){0,3}))$/;
   const MK2_RE = /^#(mk2\.([A-Za-z0-9_-]{8,24})\.([67])([ae])((?:\.[A-Za-z0-9_-]*){0,4}))$/;
   function parseMk(hash) {
+    if (LIVE) hash = LIVE.mkRead(hash);
     let m = hash.match(MK_RE);
     if (m) return { token: m[1], t: "", ed: m[2], mode: m[3], segs: m[4].split(".").slice(1), title: "" };
     m = hash.match(MK2_RE);
@@ -8258,9 +8372,9 @@ window.CocLive = (() => {
   }
   // 키퍼가 잠갔거나 서버에서 지운 세션인지(모르면 아닌 걸로)
   const mkClosed = t => (LIVE ? Promise.race([LIVE.isClosed(t).catch(() => false), new Promise(r => setTimeout(() => r(false), navigator.onLine === false ? 0 : 6000))]) : Promise.resolve(false));
-  const mkClosedText = (title, more) => (title ? "「" + title + "」" : "이") + " 세션은 끝났어요(키퍼가 잠갔거나 지웠어요) — " + (more ? "캐릭터를 더 넣을 수 없어요." : "이 링크로는 참가할 수 없어요. 키퍼에게 새 링크를 받아 주세요.");
+  const mkClosedText = (title, more) => (title ? "「" + title + "」" : "이") + " 세션은 끝났어요(키퍼가 종료했거나 지웠어요) — " + (more ? "캐릭터를 더 넣을 수 없어요." : "이 링크로는 참가할 수 없어요. 키퍼에게 새 링크를 받아 주세요.");
   // 주소의 #mk… 를 지움: 새로 고침할 때마다 링크를 다시 연 걸로 치지 않게
-  const mkDone = () => { try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) {} };
+  const mkDone = () => { mkWaitOff(); try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) {} };
   async function mkReopen(m, id) {
     if (boardOpen) setBoard(false);
     openChar(id);
@@ -8272,7 +8386,7 @@ window.CocLive = (() => {
       const link = () => { if (!book.chars[id]) return false; if (liveMap[id] && liveMap[id].t !== m.t) delete liveSent[id]; return liveConnect(book.chars[id], m.t, m.title); };
       // 이 시트 말고 다른 캐릭터로 들어갈 수도 있게 — 로스트한 캐릭터를 키퍼가 내보내면 같은 링크로는 새 캐릭터가 못 들어왔음(2026-12-22)
       const ask = async (title, body, ok, no) => { const v = await mkAsk(title, body, ok, no, "다른 캐릭터로 참가"); other = v === "more"; return v === "ok" && link(); };
-      if (await mkClosed(m.t)) msg += " 이 세션은 끝나서(잠김) 키퍼 보드엔 안 올라가요." + (was ? " 지금은 「" + was + "」 세션에 연결돼 있어요." : "");
+      if (await mkClosed(m.t)) msg += " 이 세션은 종료돼서 키퍼 보드엔 안 올라가요." + (was ? " 지금은 「" + was + "」 세션에 연결돼 있어요." : "");
       // 키퍼가 이 세션에서 뺀 시트면 다시 참가할지 물어봄
       else if (kicked) msg += (await ask("키퍼가 이 세션에서 내보낸 시트예요", nm() + "을(를) 이 세션에 다시 참가시킬까요?", "다시 참가", "시트만 열기")) ? " 이 세션에 다시 참가했어요." : " 키퍼 보드에는 안 올라가요.";
       // 다른 세션에 데려가 있던 시트면 이 세션으로 돌아올지 물어봄(전엔 묻지도 않고 「연동 중」이라고만 했음, 2026-12-22)
@@ -8322,12 +8436,13 @@ window.CocLive = (() => {
     if (mkForce) { make(); return; } // 「이 세션에 다른 캐릭터 넣기」 → 새 캐릭터
     mkNote(m);
     setStatus("이 세션에 올린 내 시트가 있는지 확인하는 중…");
+    if (navigator.onLine !== false) mkWaitOn(m);
     // 첫 연결이 5초를 넘기도 해서 넉넉히 기다림(그냥 만들면 되찾을 시트가 있는데 새 시트가 생김). 오프라인이면 안 기다림
     const within = (p, no) => Promise.race([p.catch(() => no), new Promise(r => setTimeout(() => r(no), navigator.onLine === false ? 0 : 15000))]), local = mkLocalKey(m);
     Promise.all([within(LIVE.listMine(m.t), []), local || within(LIVE.keeperKey(m.t), ""), within(LIVE.isClosed(m.t), false)]).then(async ([list, k, closed]) => {
       setStatus("");
-      if (k && closed && !(await mkKept(m)) && !(await mkAnyone(m.t, k))) { mkDone(); setStatus((m.title ? "「" + m.title + "」은(는) " : "") + "이미 끝난 세션이에요(지웠거나 잠갔어요) — 새로 하려면 메이킹 링크를 새로 만들어 주세요.", true); return; }
-      if (k && closed) { mkBoard(m, k); setStatus("잠근 세션이라 키퍼 보드를 열었어요 — 시트를 더 넣으려면 「잠금 풀기」부터 눌러 주세요."); return; }
+      if (k && closed && !(await mkKept(m)) && !(await mkAnyone(m.t, k))) { mkFail("끝난 세션이에요", (m.title ? "「" + m.title + "」은(는) " : "") + "이미 끝난 세션이에요(지웠거나 종료했어요) — 새로 하려면 메이킹 링크를 새로 만들어 주세요."); return; }
+      if (k && closed) { mkBoard(m, k); setStatus("종료한 세션이라 키퍼 보드를 열었어요 — 시트를 더 넣으려면 「세션 다시 열기」부터 눌러 주세요."); return; }
       mkKeeperAsk(m, k, false, () => mkRecoverFrom(m, make, list, closed));
     });
   }
@@ -8361,7 +8476,7 @@ window.CocLive = (() => {
     clearTimeout(slow);
     if (said) setStatus("");
     if (!x) {
-      if (closed) { mkDone(); setStatus(mkClosedText(m.title), true); } // 끝난 세션의 옛 링크: 시트를 만들거나 옮기지 않음(지금 쓰는 세션과 연결이 끊기던 것, 2026-12-22)
+      if (closed) mkFail("끝난 세션이에요", mkClosedText(m.title)); // 끝난 세션의 옛 링크: 시트를 만들거나 옮기지 않음(지금 쓰는 세션과 연결이 끊기던 것, 2026-12-22)
       else mkPickExisting(m, () => mkAskOther(m, make)); // 이 브라우저 캐릭터로 참가할지 먼저 묻고, 새로 만든다고 하면 그때 「다른 기기에서 만들었나요?」
       return;
     }
@@ -8373,7 +8488,7 @@ window.CocLive = (() => {
     mkDropSpare(m, x.cid);
     mkRemember(m, x.cid);
     mkDone();
-    setStatus("「" + name + "」을(를) 되찾았어요." + (closed ? " 이 세션은 끝나서(잠김) 고친 내용은 키퍼 보드로 안 가요." : " 키퍼 보드에도 다시 연결했어요."));
+    setStatus("「" + name + "」을(를) 되찾았어요." + (closed ? " 이 세션은 종료돼서 고친 내용은 키퍼 보드로 안 가요." : " 키퍼 보드에도 다시 연결했어요."));
   }
   // 이 기기·이 계정엔 이 세션 시트가 없음: 다른 기기에서 만든 게 있으면 구글 로그인으로 가져오게(그냥 만들면 키퍼 보드에 같은 사람 시트가 두 장)
   // 「기다릴게요」나 창을 닫으면 주소에 링크를 남겨 둠 → 새로 고침하면 다시 찾음
@@ -8405,7 +8520,7 @@ window.CocLive = (() => {
   // 빈 시트는 치우고 그 시트를 가져올지 물음(빈 시트는 서버에 안 올라가 있음). 「그냥 두기」면 그 시트로는 다시 안 물음
   var liveFreshAsked = false;
   async function liveFreshCheck() {
-    if (liveFreshAsked || !LIVE || viewMode || liveSync || /^#mk[12]\./.test(location.hash)) return; // 메이킹 링크를 여는 중이면 그쪽이 물어봄
+    if (liveFreshAsked || !LIVE || viewMode || liveSync || /^#mk/.test(location.hash)) return; // 메이킹 링크를 여는 중이면 그쪽이 물어봄
     if (busy || document.querySelector("dialog[open]")) { setTimeout(liveFreshCheck, 2000); return; } // 다른 확인 창과 겹치지 않게
     liveFreshAsked = true;
     for (const id of Object.keys(liveFreshRead())) {
@@ -10162,7 +10277,7 @@ window.CocLive = (() => {
         const p = byT.get(o.t);
         // 이름은 나중에 바꾼 쪽(tat). 전엔 늘 이 기기 이름이 이겨서, 다른 기기에서 바꾼 이름이 옛것으로 되돌아갔음(2026-12-22)
         const nm = !p || !p.title ? o : !o.title ? p : (Number(o.tat) || 0) >= (Number(p.tat) || 0) ? o : p;
-        byT.set(o.t, { t: o.t, k: o.k, title: String(nm.title || "").slice(0, 40), tat: Number(nm.tat) || 0, at: Number(p ? Math.min(p.at || o.at, o.at || p.at) : o.at) || 0, ed: o.ed || (p && p.ed) || "" });
+        byT.set(o.t, Object.assign({ t: o.t, k: o.k, title: String(nm.title || "").slice(0, 40), tat: Number(nm.tat) || 0, at: Number(p ? Math.min(p.at || o.at, o.at || p.at) : o.at) || 0, ed: o.ed || (p && p.ed) || "" }, LIVE.mkPart(p, o)));
       });
       const merged = [...byT.values()];
       const added = merged.some(o => !liveTables.some(x => x.t === o.t)) || merged.length !== liveTables.length;
@@ -10812,9 +10927,12 @@ window.CocLive = (() => {
   const uaIOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
   const uaApp = /KAKAOTALK/i.test(UA) ? "카카오톡" : /NAVER\(inapp/i.test(UA) ? "네이버 앱" : /Instagram/i.test(UA) ? "인스타그램" : /FBAN|FBAV/.test(UA) ? "페이스북" : /\bLine\//.test(UA) ? "라인" : /DaumApps/i.test(UA) ? "다음 앱" :
     /Twitter/i.test(UA) ? "트위터" : /; wv\)/.test(UA) || (uaIOS && !navigator.standalone && !/Safari\//.test(UA)) ? "다른 앱" : "";
+  // 메이킹 링크 표시(?join, live.js mkURL): 읽고 바로 주소에서 지움 — 새로 고침이나 「키퍼 보드 링크 복사」에 안 남게
+  const mkJoinURL = /^\?join\b/.test(location.search);
+  if (mkJoinURL) { try { history.replaceState(history.state, "", location.pathname + location.hash); } catch (e) {} }
   // 밖의 브라우저로: 처음 연 주소(메이킹 링크까지) 그대로. 아이폰의 다른 앱은 여는 방법이 없어 주소를 복사해 줌
   function openOutside() {
-    const u = /#(?:mk[12]\.|share\.)/.test(liveHref0) ? liveHref0 : location.href;
+    const u = /\?join|#(?:mk|share\.)/.test(liveHref0) ? liveHref0 : location.href;
     if (/KAKAOTALK/i.test(UA)) location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(u);
     else if (/Android/i.test(UA)) location.href = "intent://" + u.replace(/^https?:\/\//, "") + "#Intent;scheme=https;end";
     else copyText(u, "주소를 복사했어요 — 사파리나 크롬에 붙여 넣어 주세요(앱의 「⋯」 메뉴 → 「브라우저로 열기」도 돼요).");
@@ -11131,7 +11249,7 @@ window.CocLive = (() => {
   openMakeFromHash();
   openShareFromHash();
   // 이미 열린 시트에서 공유 링크를 또 열면(주소 # 뒤만 바뀜) 새로 읽기
-  window.addEventListener("hashchange", () => { if (/^#(?:share\.|s=|mk[12]\.|board\.)/.test(location.hash)) location.reload(); });
+  window.addEventListener("hashchange", () => { if (/^#(?:share\.|s=|mk|board\.)/.test(location.hash)) location.reload(); });
 })();
 </script>
 </body>
