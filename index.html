@@ -182,7 +182,7 @@ window.CocLive = (() => {
         curUid = auth.currentUser ? auth.currentUser.uid : null;
         A.onAuthStateChanged(auth, u => {
           const uid = u ? u.uid : null;
-          if (uid !== curUid) { curUid = uid; [last, known, sending, picSent, lastShare, lastPic, bk, bkDead, bkSeen, bkFly, bkPrev, bkOwn, bkUp].forEach(m => m.clear()); }
+          if (uid !== curUid) { curUid = uid; [last, known, sending, picSent, lastShare, lastPic, bk, bkDead, bkSeen, bkFly, bkPrev, bkOwn, bkUp, secOwn].forEach(m => m.clear()); }
           tellAcct();
         });
         return authNow;
@@ -292,9 +292,11 @@ window.CocLive = (() => {
   // 플레이어 시트 올리기: 바뀐 게 없으면 안 보냄, 이미지는 바뀔 때만.
   // u = 시트의 마지막 수정 시각(updatedAt). 서버에 더 새 u가 있으면(같은 브라우저의 다른 탭에서 고침) 안 덮어씀 — 규칙도 더 옛 u는 거절
   // last = 서버에 올라간 것(확인됨), sending = 보내는 중인 것(같은 내용이면 그 결과를 같이 씀), picSent = 서버에 올라간 그림
-  const last = new Map(), known = new Map(), sending = new Map(), picSent = new Map(), secSeen = new Set(), secMust = new Map(); // secSeen = 서버에 남은 내 은닉 메모가 없는 걸 확인한 자리, secMust = 덮기 전에 확인할 자리(값 = 확인하는 중인 약속)
+  const last = new Map(), known = new Map(), sending = new Map(), picSent = new Map(), secSeen = new Set(), secMust = new Map(), secOwn = new Set(); // secSeen = 서버에 남은 내 은닉 메모가 없는 걸 확인한 자리, secMust = 덮기 전에 확인할 자리(값 = 확인하는 중인 약속), secOwn = 계정 사본과 이미 맞춘 자리
   // 이 시트가 모르던 세션 메모 자리(올릴 때 자리가 없거나, 칸에 처음 쓰기 시작함)
-  const secNew = (t, cid) => { const key = t + "/" + cid; if (!secSeen.has(key) && !secMust.has(key)) secMust.set(key, null); };
+  const secNew = (t, cid) => { const key = t + "/" + cid; if (!secSeen.has(key) && !secOwn.has(key) && !secMust.has(key)) secMust.set(key, null); };
+  // 구글 계정 사본(c)과 맞춤: 거기 있던 세션 메모는 이제 아는 것 — 두 기기에서 같이 쓰고 「이 기기 것」을 골랐는데, 세션에 남아 있던 다른 기기 글이 앞에 도로 붙던 것(2026-12-23)
+  const secKnow = (cid, c) => Object.keys((c && c.secrets) || {}).forEach(t => { secOwn.add(t + "/" + cid); secMust.delete(t + "/" + cid); });
   const strip = (k, v) => (k === "_row" ? undefined : v);
   const plainOf = c => Object.assign({}, c, { prof: Object.assign({}, c.prof, { img: "" }) });
   // ---- 은닉 메모(키퍼만 봄, 2026-12-22 사용자 요청) ----
@@ -409,7 +411,7 @@ window.CocLive = (() => {
         const s = o && o.c && typeof o.c === "object" ? secOut(o, t) : "", flat = v => v.replace(/\r\n?/g, "\n").trim();
         secMust.delete(key);
         secSeen.add(key);
-        if (s.trim() && !flat(mine).includes(flat(s))) return { sec: s };
+        if (s.trim() && !secOwn.has(key) && !flat(mine).includes(flat(s))) return { sec: s };
       }
       if (first && su && su === u && !again) { last.set(key, { d, img }); picSent.set(key, img); return false; } // 이미 올라가 있음(페이지를 열 때마다 그림까지 다시 올리던 것)
       const upd = { d, u, at: D.serverTimestamp() }, pic = picSent.get(key) !== img;
@@ -499,11 +501,17 @@ window.CocLive = (() => {
   }
   // 플레이어가 링크로 다시 참가: 내 자리에 묘비가 있으면 지움(내 자리는 내가 지울 수 있음)
   const forgetSent = (t, cid) => [known, last, picSent].forEach(m => m.delete(t + "/" + cid)); // 이 자리에 보낸 기억을 지움(다음엔 서버를 보고 보냄)
-  async function clearKick(t, cid) {
+  // since = 참가를 누른 때(이 기기 시계). 그 뒤에 내보낸 것이면 안 지움: 끝난 세션에 「다시 연결」을 누르고 바로 창을 닫으면, 나중에 키퍼가 내보내도 시트를 여는 순간 도로 들어갔음(2026-12-23)
+  async function clearKick(t, cid, since) {
     const { D, db, uid } = await init();
     const ref = D.ref(db, "c/" + t + "/" + uid + "/" + cid), key = t + "/" + cid;
     const su = Number((await D.get(D.child(ref, "u"))).val()) || 0;
     if (su >= KICK_U) {
+      if (since > 1) {
+        // 이 기기 시계와 서버 시계의 차이(SDK가 이어질 때 잰 것). 못 알아내면 전처럼 들여보냄
+        const off = new Promise(r => { setTimeout(() => r(NaN), 3000); D.onValue(D.ref(db, ".info/serverTimeOffset"), s => r(Number(s.val()) || 0), () => r(NaN), { onlyOnce: true }); });
+        if (Number((await D.get(D.child(ref, "at"))).val()) > since + (await off) + 1500) throw new Error("KICKED_LATER");
+      }
       try { await D.remove(ref); } catch (e) {
         if (denied(e) && (await D.get(D.ref(db, "x/" + t)).catch(() => ({ val: () => 0 }))).val() === true) throw new Error("TABLE_CLOSED"); // 그 사이 키퍼가 잠금
         throw e;
@@ -875,6 +883,7 @@ window.CocLive = (() => {
   }
   // 이 기기에서 시트를 지웠거나 계정 백업을 지움: 맞춘 기록을 잊음(예전 파일로 되살렸을 때 계정 것으로 말없이 바뀌거나 「백업됨」으로 보이지 않게)
   function forgetSync(cid) {
+    [secSeen, secOwn, secMust].forEach(m => [...m.keys()].forEach(x => { if (x.endsWith("/" + cid)) m.delete(x); })); // 되살리면 세션에 남은 은닉 메모도 다시 확인
     const k = syncKey(cid);
     if (!k) return;
     const x = syncRead();
@@ -1018,7 +1027,7 @@ window.CocLive = (() => {
     bkUp.set(cid, { u: nu, sig, iv: !old || !!n.img });
     if (!j.get()) return true; // 보내는 사이 이 기기에서 지움: 맞춘 기록·기준 사본(은닉 메모 포함)을 다시 남기지 않음(2026-12-23)
     if (nu >= (Number(c.updatedAt) || 0) + 1) c.updatedAt = nu;
-    markSynced(cid, nu, n.plain, { ih: n.ih, iv: !old || !!n.img, lt: n.lt });
+    if (syncedU(cid) < nu) markSynced(cid, nu, n.plain, { ih: n.ih, iv: !old || !!n.img, lt: n.lt }); // 답을 기다리는 사이 다른 창이 더 새 버전까지 맞췄으면 그대로 둠
     return true;
   }
   // 계정 사본 → { cid, u, at, app, c, ih: 그림 표시("" = 없음, undefined = 표시가 없던 때의 기록), lt: 세션 연결 | null }
@@ -1210,7 +1219,7 @@ window.CocLive = (() => {
   document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
-  return { held, secNew, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { held, secNew, secKnow, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, uploaded, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>

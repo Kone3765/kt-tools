@@ -914,7 +914,7 @@ window.CocLive = (() => {
         curUid = auth.currentUser ? auth.currentUser.uid : null;
         A.onAuthStateChanged(auth, u => {
           const uid = u ? u.uid : null;
-          if (uid !== curUid) { curUid = uid; [last, known, sending, picSent, lastShare, lastPic, bk, bkDead, bkSeen, bkFly, bkPrev, bkOwn, bkUp].forEach(m => m.clear()); }
+          if (uid !== curUid) { curUid = uid; [last, known, sending, picSent, lastShare, lastPic, bk, bkDead, bkSeen, bkFly, bkPrev, bkOwn, bkUp, secOwn].forEach(m => m.clear()); }
           tellAcct();
         });
         return authNow;
@@ -1024,9 +1024,11 @@ window.CocLive = (() => {
   // 플레이어 시트 올리기: 바뀐 게 없으면 안 보냄, 이미지는 바뀔 때만.
   // u = 시트의 마지막 수정 시각(updatedAt). 서버에 더 새 u가 있으면(같은 브라우저의 다른 탭에서 고침) 안 덮어씀 — 규칙도 더 옛 u는 거절
   // last = 서버에 올라간 것(확인됨), sending = 보내는 중인 것(같은 내용이면 그 결과를 같이 씀), picSent = 서버에 올라간 그림
-  const last = new Map(), known = new Map(), sending = new Map(), picSent = new Map(), secSeen = new Set(), secMust = new Map(); // secSeen = 서버에 남은 내 은닉 메모가 없는 걸 확인한 자리, secMust = 덮기 전에 확인할 자리(값 = 확인하는 중인 약속)
+  const last = new Map(), known = new Map(), sending = new Map(), picSent = new Map(), secSeen = new Set(), secMust = new Map(), secOwn = new Set(); // secSeen = 서버에 남은 내 은닉 메모가 없는 걸 확인한 자리, secMust = 덮기 전에 확인할 자리(값 = 확인하는 중인 약속), secOwn = 계정 사본과 이미 맞춘 자리
   // 이 시트가 모르던 세션 메모 자리(올릴 때 자리가 없거나, 칸에 처음 쓰기 시작함)
-  const secNew = (t, cid) => { const key = t + "/" + cid; if (!secSeen.has(key) && !secMust.has(key)) secMust.set(key, null); };
+  const secNew = (t, cid) => { const key = t + "/" + cid; if (!secSeen.has(key) && !secOwn.has(key) && !secMust.has(key)) secMust.set(key, null); };
+  // 구글 계정 사본(c)과 맞춤: 거기 있던 세션 메모는 이제 아는 것 — 두 기기에서 같이 쓰고 「이 기기 것」을 골랐는데, 세션에 남아 있던 다른 기기 글이 앞에 도로 붙던 것(2026-12-23)
+  const secKnow = (cid, c) => Object.keys((c && c.secrets) || {}).forEach(t => { secOwn.add(t + "/" + cid); secMust.delete(t + "/" + cid); });
   const strip = (k, v) => (k === "_row" ? undefined : v);
   const plainOf = c => Object.assign({}, c, { prof: Object.assign({}, c.prof, { img: "" }) });
   // ---- 은닉 메모(키퍼만 봄, 2026-12-22 사용자 요청) ----
@@ -1141,7 +1143,7 @@ window.CocLive = (() => {
         const s = o && o.c && typeof o.c === "object" ? secOut(o, t) : "", flat = v => v.replace(/\r\n?/g, "\n").trim();
         secMust.delete(key);
         secSeen.add(key);
-        if (s.trim() && !flat(mine).includes(flat(s))) return { sec: s };
+        if (s.trim() && !secOwn.has(key) && !flat(mine).includes(flat(s))) return { sec: s };
       }
       if (first && su && su === u && !again) { last.set(key, { d, img }); picSent.set(key, img); return false; } // 이미 올라가 있음(페이지를 열 때마다 그림까지 다시 올리던 것)
       const upd = { d, u, at: D.serverTimestamp() }, pic = picSent.get(key) !== img;
@@ -1231,11 +1233,17 @@ window.CocLive = (() => {
   }
   // 플레이어가 링크로 다시 참가: 내 자리에 묘비가 있으면 지움(내 자리는 내가 지울 수 있음)
   const forgetSent = (t, cid) => [known, last, picSent].forEach(m => m.delete(t + "/" + cid)); // 이 자리에 보낸 기억을 지움(다음엔 서버를 보고 보냄)
-  async function clearKick(t, cid) {
+  // since = 참가를 누른 때(이 기기 시계). 그 뒤에 내보낸 것이면 안 지움: 끝난 세션에 「다시 연결」을 누르고 바로 창을 닫으면, 나중에 키퍼가 내보내도 시트를 여는 순간 도로 들어갔음(2026-12-23)
+  async function clearKick(t, cid, since) {
     const { D, db, uid } = await init();
     const ref = D.ref(db, "c/" + t + "/" + uid + "/" + cid), key = t + "/" + cid;
     const su = Number((await D.get(D.child(ref, "u"))).val()) || 0;
     if (su >= KICK_U) {
+      if (since > 1) {
+        // 이 기기 시계와 서버 시계의 차이(SDK가 이어질 때 잰 것). 못 알아내면 전처럼 들여보냄
+        const off = new Promise(r => { setTimeout(() => r(NaN), 3000); D.onValue(D.ref(db, ".info/serverTimeOffset"), s => r(Number(s.val()) || 0), () => r(NaN), { onlyOnce: true }); });
+        if (Number((await D.get(D.child(ref, "at"))).val()) > since + (await off) + 1500) throw new Error("KICKED_LATER");
+      }
       try { await D.remove(ref); } catch (e) {
         if (denied(e) && (await D.get(D.ref(db, "x/" + t)).catch(() => ({ val: () => 0 }))).val() === true) throw new Error("TABLE_CLOSED"); // 그 사이 키퍼가 잠금
         throw e;
@@ -1607,6 +1615,7 @@ window.CocLive = (() => {
   }
   // 이 기기에서 시트를 지웠거나 계정 백업을 지움: 맞춘 기록을 잊음(예전 파일로 되살렸을 때 계정 것으로 말없이 바뀌거나 「백업됨」으로 보이지 않게)
   function forgetSync(cid) {
+    [secSeen, secOwn, secMust].forEach(m => [...m.keys()].forEach(x => { if (x.endsWith("/" + cid)) m.delete(x); })); // 되살리면 세션에 남은 은닉 메모도 다시 확인
     const k = syncKey(cid);
     if (!k) return;
     const x = syncRead();
@@ -1750,7 +1759,7 @@ window.CocLive = (() => {
     bkUp.set(cid, { u: nu, sig, iv: !old || !!n.img });
     if (!j.get()) return true; // 보내는 사이 이 기기에서 지움: 맞춘 기록·기준 사본(은닉 메모 포함)을 다시 남기지 않음(2026-12-23)
     if (nu >= (Number(c.updatedAt) || 0) + 1) c.updatedAt = nu;
-    markSynced(cid, nu, n.plain, { ih: n.ih, iv: !old || !!n.img, lt: n.lt });
+    if (syncedU(cid) < nu) markSynced(cid, nu, n.plain, { ih: n.ih, iv: !old || !!n.img, lt: n.lt }); // 답을 기다리는 사이 다른 창이 더 새 버전까지 맞췄으면 그대로 둠
     return true;
   }
   // 계정 사본 → { cid, u, at, app, c, ih: 그림 표시("" = 없음, undefined = 표시가 없던 때의 기록), lt: 세션 연결 | null }
@@ -1942,7 +1951,7 @@ window.CocLive = (() => {
   document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
-  return { held, secNew, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { held, secNew, secKnow, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, uploaded, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
@@ -4891,12 +4900,12 @@ window.CocLive = (() => {
   const liveSyncT = liveSync ? (location.hash.match(/^#sync\.([A-Za-z0-9_-]{8,24})$/) || [])[1] || "" : "";
   const liveClock = t => { const d = new Date(t), p = x => String(x).padStart(2, "0"); return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); };
   const liveTitleOf = seg => { try { return seg ? new TextDecoder().decode(unb64u(seg)).replace(/[\u0000-\u001f]/g, "").trim().slice(0, 40) : ""; } catch (e) { return ""; } };
-  // 연동 목록 { 캐릭터 id: { t: 세션, title, at: 연결한(멈춘) 때, kp: 이 세션 키퍼가 올린 시트(KPC), off: 플레이어가 멈춤, re: 방금 직접 참가해서 첫 전송을 기다림 } }. 탭이 여러 개여도 서로 안 덮어쓰게 저장소를 새로 읽고 한 칸만 바꿈
+  // 연동 목록 { 캐릭터 id: { t: 세션, title, at: 연결한(멈춘) 때, kp: 이 세션 키퍼가 올린 시트(KPC), off: 플레이어가 멈춤, re: 방금 직접 참가해서 첫 전송을 기다림(누른 때) } }. 탭이 여러 개여도 서로 안 덮어쓰게 저장소를 새로 읽고 한 칸만 바꿈
   function readLiveMap() {
     const out = {};
     try {
       const x = JSON.parse(localStorage.getItem(LIVE_MAP_KEY) || "{}");
-      if (x && typeof x === "object") Object.entries(x).forEach(([id, v]) => { if (v && typeof v.t === "string" && LIVE_T_RE.test(v.t)) { out[id] = { t: v.t, title: String(v.title || "").slice(0, 40), at: Number(v.at) || 0 }; if (v.kp) out[id].kp = true; if (v.off) out[id].off = true; if (v.re) out[id].re = 1; } });
+      if (x && typeof x === "object") Object.entries(x).forEach(([id, v]) => { if (v && typeof v.t === "string" && LIVE_T_RE.test(v.t)) { out[id] = { t: v.t, title: String(v.title || "").slice(0, 40), at: Number(v.at) || 0 }; if (v.kp) out[id].kp = true; if (v.off) out[id].off = true; if (v.re) out[id].re = Number(v.re) || 1; if (Number(v.rt) > 0) out[id].rt = Number(v.rt); } });
     } catch (e) {}
     return out;
   }
@@ -5416,25 +5425,26 @@ window.CocLive = (() => {
   function liveKickedSet(id, t) { const m = liveKickedMap(); if (t) m[id] = t; else delete m[id]; try { localStorage.setItem(KICK_KEY, JSON.stringify(m)); } catch (e) {} }
   // 「방금 직접 (다시) 참가함」: 같은 브라우저의 다른 창도 알게 연결 표에도 적어 둠(re). 다른 창이 서버에 남은 「내보냄」을 보고 연결을 끊던 것(2026-12-22)
   const liveReOn = (id, t) => { const w = readLiveMap()[id]; return liveRejoin[id] === t || !!(w && w.t === t && w.re); };
-  function liveReEnd(id, t, ok) { // ok = 받아들여짐: 다른 기기가 적은 「끊김」(liveAfter)보다만 뒤로. 「지금」으로 적으면 그 사이 다른 기기에서 옮기거나 멈춘 것을 되돌림
+  function liveReEnd(id, t, ok, wiped) { // wiped = 서버의 「내보냄」을 지우고 들어감. ok = 받아들여짐: 다른 기기가 적은 「끊김」(liveAfter)보다만 뒤로. 「지금」으로 적으면 그 사이 다른 기기에서 옮기거나 멈춘 것을 되돌림
     delete liveRejoin[id];
     const w = readLiveMap()[id];
     if (!w || !w.re || w.t !== t) return;
     const o = Object.assign({}, w);
     delete o.re;
     if (ok) o.at = liveAfter(id) + 1;
+    if (wiped) o.rt = Date.now();
     setLive(id, o);
   }
   // 잠긴 세션이라 다시 참가하지 못함 → 「방금 참가함」을 뗌(잠긴 동안 내보내면 잠금을 풀어도 안 들어가게).
   // 단 인터넷이 끊겼거나 막 이어진 참이거나 방금 참가했으면 「잠김」이 옛 소식일 수 있어(키퍼가 막 풀었음) 몇 초 뒤에 다시 보고 정함
   const LIVE_SHUT_TEXT = "다시 참가하지 못했어요 — 키퍼가 이 세션을 종료했어요. 키퍼가 세션을 다시 열면 링크로 들어와 주세요.";
-  var liveConnAt = 0, liveShutT = {}, liveReAt = {}, liveShutOut = {}; // liveReAt = 이 창에서 참가한 때, liveShutOut = 잠겨서 못 들어간 세션
+  var liveConnAt = 0, liveShutT = {}, liveOutT = {}, liveReAt = {}, liveShutOut = {}; // liveReAt = 이 창에서 참가한 때, liveShutOut = 잠겨서 못 들어간 세션
   function liveReShut(id, t) {
     if (!liveReOn(id, t)) return;
     let shut = true;
     LIVE.watchLock(t, v => { shut = v; })();
     if (!shut) return;
-    const w = readLiveMap()[id] || {}, now = Date.now(), joined = Math.max(liveReAt[id] || 0, w.re && w.at <= now ? w.at : 0);
+    const w = readLiveMap()[id] || {}, now = Date.now(), joined = Math.max(liveReAt[id] || 0, w.re <= now ? w.re : 0);
     const left = liveConn ? Math.max(liveConnAt + 5000, joined + 1500) - now : 5000;
     if (left <= 0) {
       liveShutOut[id] = t;
@@ -5449,8 +5459,9 @@ window.CocLive = (() => {
     if (liveRejoin[id] === "~") return; // 묘비를 지우는 중
     if (liveReOn(id, v.t)) { // 이 세션에서 직접 다시 참가함 → 묘비를 지우고 다시 올림
       liveRejoin[id] = "~";
-      LIVE.clearKick(v.t, id).then(() => { liveReEnd(id, v.t, true); liveKickedSet(id, null); livePushAll(); }, e => {
+      LIVE.clearKick(v.t, id, (readLiveMap()[id] || {}).re).then(() => { liveReEnd(id, v.t, true, true); liveKickedSet(id, null); livePushAll(); }, e => {
         const shut = /TABLE_CLOSED/.test(String(e && e.message));
+        if (/KICKED_LATER/.test(String(e && e.message))) { liveReEnd(id, v.t); liveGotKicked(id, v); return; }
         if (!shut && !/permission/i.test(String((e && (e.code || e.message)) || e))) { liveRejoin[id] = v.t; liveRetrySoon(e); return; } // 인터넷이 잠깐 끊긴 것: 「다시 참가함」을 그대로 두고 이어지면 다시
         liveReEnd(id, v.t);
         liveGotKicked(id, v, true); // 서버엔 아직 「내보냄」 → 연결도 뗌(못 들어갔는데 연결된 것처럼 보이던 것, 2026-12-23)
@@ -5458,7 +5469,10 @@ window.CocLive = (() => {
       });
       return;
     }
-    if (!liveMap[id] || liveMap[id].t !== v.t) return; // 이미 처리함
+    const w = readLiveMap()[id];
+    if (!liveMap[id] || liveMap[id].t !== v.t || (w && w.t !== v.t)) return; // 이미 처리함(다른 창에서 다른 세션으로 옮긴 것도)
+    // 다른 창이 방금 다시 참가를 마쳤으면, 이 창이 그 전에 물어본 답이 늦게 온 것일 수 있음 → 잠깐 뒤 서버를 다시 보고 정함(방금 참가한 세션이 도로 끊기던 것, 2026-12-23)
+    if (w && w.rt && Math.abs(Date.now() - w.rt) < 5000) { clearTimeout(liveOutT[id]); liveOutT[id] = setTimeout(() => { LIVE.forgetSent(v.t, id); livePushAll(); }, 2000); return; }
     const c = book.chars[id], at = liveAfter(id), shutOut = liveShutOut[id] === v.t;
     delete liveShutOut[id];
     liveStopGrow(id);
@@ -5478,7 +5492,7 @@ window.CocLive = (() => {
     liveReAt[c.id] = Date.now();
     delete liveShutOut[c.id];
     const old = liveMap[c.id], on = old && old.t === t && !old.off;
-    setLive(c.id, Object.assign({ t, title: String(title || (old && old.t === t && old.title) || "").slice(0, 40), at: (on && old.at) || liveNow(c.id), re: 1 }, (old && old.t === t && old.kp) || liveKeeperOf(t) ? { kp: true } : {}));
+    setLive(c.id, Object.assign({ t, title: String(title || (old && old.t === t && old.title) || "").slice(0, 40), at: (on && old.at) || liveNow(c.id), re: Date.now() }, (old && old.t === t && old.kp) || liveKeeperOf(t) ? { kp: true } : {}));
     if (old && old.t !== t) { liveStopGrow(c.id); liveStopShare(old.t); }
     if (!c.updatedAt) c.updatedAt = Date.now();
     liveKeep(c);
@@ -5612,7 +5626,9 @@ window.CocLive = (() => {
   function secBack(id, t, text) {
     const c = book.chars[id], v = liveMap[id] || {}, now = c && (c.secrets || {})[t], flat = s => s.replace(/\r\n?/g, "\n").trim();
     if (!c) return;
-    if (now && flat(now.text).includes(flat(text))) { clearTimeout(secAgain); secAgain = setTimeout(livePushAll, 0); return; }
+    // 두 기기 것 중 고르는 중이고 그 글이 계정 사본에 있으면 고른 대로 둠(고르는 창이 떠 있는 사이 「이 기기 것」 글이 바뀌던 것, 2026-12-23)
+    const acc = liveClash[id] && livePullLast[id], there = String((((acc && acc.c.secrets) || {})[t] || {}).text || "");
+    if ([now ? now.text : "", there].some(s => flat(s).includes(flat(text)))) { clearTimeout(secAgain); secAgain = setTimeout(livePushAll, 0); return; }
     c.secrets = Object.assign({}, c.secrets, { [t]: { text: now && now.text.trim() ? text.trimEnd() + "\n\n" + now.text : text, title: (v.t === t && v.title) || (now && now.title) || "" } });
     saveNow();
     if (C === c) secPaint();
@@ -9455,9 +9471,14 @@ window.CocLive = (() => {
     // 은닉 메모: 세션마다. 한쪽에 그 세션 자리가 아예 없으면 지운 게 아니라 모르는 것 → 있는 쪽을 살림. 글이 같으면 세션 이름은 계정 쪽(두 기기가 이름만 번갈아 올리지 않게)
     done.add("secrets");
     const [sb, sm, st] = [base, mine, theirs].map(c => c.secrets || {});
+    // 둘 다 처음 쓴 글인데 a에 b가 줄째 다 들어 있음(두 기기 글을 이미 이어 붙임) → 묻지 않고 a
+    const holds = (k, a, b) => none((sb[k] || {}).text) && !none(b) && ("\n" + a + "\n").includes("\n" + b.trim() + "\n");
     Object.keys(st).forEach(k => {
       const m = sm[k], t = st[k], title = t.title || (m ? m.title : "");
-      if (m && !same(m.text, t.text) && !takeT(side((sb[k] || {}).text, m.text, t.text), ["secrets", k], "은닉 메모" + (title ? "(" + title + ")" : k ? "" : "(세션 없이 쓴 것)"))) return;
+      if (m && !same(m.text, t.text)) {
+        if (holds(k, m.text, t.text)) return;
+        if (!holds(k, t.text, m.text) && !takeT(side((sb[k] || {}).text, m.text, t.text), ["secrets", k], "은닉 메모" + (title ? "(" + title + ")" : k ? "" : "(세션 없이 쓴 것)"))) return;
+      }
       if (!out.secrets) out.secrets = {};
       out.secrets[k] = { text: t.text, title };
     });
@@ -9797,8 +9818,9 @@ window.CocLive = (() => {
     if (ih !== undefined && ih === LIVE.imgMark(here.prof && here.prof.img) && livePullCanon(here) === livePullCanon(Object.assign({}, x.c, { id: x.cid }))) return "same";
     return liveLost(x) || liveDirty(x.cid) ? "both" : "safe";
   }
-  // 계정 것이 내가 마지막으로 맞춘 것보다 앞 버전 위에 쓰였음 = 같은 순간에 올린 내 것이 덮였음(새 서버 규칙에선 안 생김). 앞 기준본으로 합침
-  const liveLost = x => { const s = LIVE.syncedU(x.cid); return !!x.b && x.b < s && x.u !== s && !LIVE.ownU(x.cid, x.u) && (x.u > s || !!LIVE.baseWas(x.cid, x.b)); }; // x.u === s: 이미 맞춘 그 사본(겹친 칸을 고르자마자 다시 「확인 필요」가 되던 것)
+  // 계정 것이 내가 마지막으로 맞춘 것보다 앞 버전 위에 쓰였음 = 같은 순간에 올린 내 것이 덮였음(지금 서버 규칙에선 안 생김). 앞 기준본으로 합침.
+  // 이미 맞춘 버전보다 옛 사본은 그냥 늦게 온 것: 그걸로 다시 합치면 「마지막으로 맞춘 때」가 뒤로 돌아가서, 나만 고친 칸을 물어보거나 다른 기기에서 되돌린 값이 묻혔음(2026-12-23)
+  const liveLost = x => { const s = LIVE.syncedU(x.cid); return !!x.b && x.b < s && x.u > s && !LIVE.ownU(x.cid, x.u); };
   // 계정과 맞췄다고 적을 때의 세션 연결: 이 기기 것. 단 이 기기 것이 더 나중이면 계정 것 → 다음 백업에 이 기기 연결이 올라감
   function liveSyncLink(id, lt) { const own = liveLink(id); return own && (!lt || liveLater(own, lt)) ? lt : own; }
   const livePullTheirs = (x, img) => { const c = normalize(JSON.parse(JSON.stringify(Object.assign({}, x.c, { id: x.cid })))); c.prof.img = img || ""; return secFill(c, book.chars[x.cid]); };
@@ -9828,6 +9850,7 @@ window.CocLive = (() => {
     if (!here) return;
     here.updatedAt = Math.max(Number(here.updatedAt) || 0, x.u);
     liveKeep(here);
+    LIVE.secKnow(x.cid, x.c);
     const linked = liveTakeLink(x.cid, x.lt);
     LIVE.markSynced(x.cid, x.u, here, { ih, iv: true, lt: liveSyncLink(x.cid, x.lt) });
     delete liveClash[x.cid];
@@ -9863,6 +9886,7 @@ window.CocLive = (() => {
       return false;
     }
     liveKeep(c);
+    LIVE.secKnow(cid, x.c);
     liveTakeLink(cid, x.lt);
     LIVE.markSynced(cid, x.u, x.c, { ih, iv: true, lt: liveSyncLink(cid, x.lt) });
     delete liveClash[cid];
