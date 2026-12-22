@@ -7646,7 +7646,8 @@ window.CocLive = (() => {
     st.textContent =
       ".mb-sub:empty{display:none}" +
       ".tools-toggle{display:none}.tools-toggle .chev{transition:transform 120ms ease}html.tools-open .tools-toggle .chev{transform:rotate(180deg)}" +
-      "@media (max-width:600px){.tools-toggle{display:inline-flex}html:not(.tools-open) #toolbar{display:none}}" +
+      // 폰: 도구 줄을 접어도 자주 쓰는 코코포리아 말 2개·구글 시트에서 가져오기는 늘 보임(사용자 요청 2026-12-22)
+      "@media (max-width:600px){.tools-toggle{display:inline-flex}html:not(.tools-open) #toolbar > :not(#ccFull):not(#ccLite):not(#gsBtn){display:none}html:not(.tools-open) #gsBtn{order:1}}" +
       "html.viewmode .tools-toggle{display:none!important}" +
       ".dock{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:8px}" +
       ".dock[hidden]{display:none}.dock .ptfloat{position:static}" +
@@ -7670,7 +7671,7 @@ window.CocLive = (() => {
     const tb = $("toolbar");
     if (!tb || $("toolsBtn")) return;
     const b = Object.assign(document.createElement("button"), { type: "button", className: "btn tools-toggle", id: "toolsBtn" });
-    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"/></svg>도구 <small>파일 · 공유 · 코코포리아</small> <span class="chev" aria-hidden="true">▾</span>';
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"/></svg>도구 <small>파일 · 공유 · 이미지</small> <span class="chev" aria-hidden="true">▾</span>';
     b.setAttribute("aria-expanded", "false");
     b.setAttribute("aria-controls", "toolbar");
     const set = on => { document.documentElement.classList.toggle("tools-open", on); b.setAttribute("aria-expanded", on ? "true" : "false"); };
