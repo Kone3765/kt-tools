@@ -642,7 +642,7 @@ window.CocLive = (() => {
     if (v.id && Array.isArray(s) && s.length && !q.some(p => p.id === v.id)) q.push({ id: v.id, at: v.at, title: v.title, s }); // 예전 키퍼 페이지가 보낸 것
     return q;
   };
-  // log = { h: 로그 파일 해시, k: [이 캐릭터 판정 수, 내용 해시], x: 봤지만 안 고른 기능, u: 시트에 없는 이름, d: 마지막 체력 0(로스트) } — 받은 시트가 같은 로그로 두 번 성장하지 않게
+  // log = { h: 로그 파일 해시, k: [이 캐릭터 판정 수, 내용 해시], x: 봤지만 안 고른 기능, n: s 가운데 시트에 없어서 새로 넣을 기능, u: 시트에 없는 이름, d: 마지막 체력 0(로스트) } — 받은 시트가 같은 로그로 두 번 성장하지 않게
   async function sendGrow(t, cid, title, skills, log) {
     const { D, db } = await init();
     const r = D.ref(db, "g/" + t + "/" + cid), p = Object.assign({ id: rid(10), at: Date.now(), title: String(title || "").slice(0, 80), s: skills }, log);
@@ -702,7 +702,7 @@ window.CocLive = (() => {
   }
   // 플레이어: 내 시트에 온 성장 체크 지켜보기. cb({ id, at, title, skills, lk, rc, pt: 같은 세션 사람들 | null, parts: 최근에 보낸 것들(오래된 것부터) } | null)
   const strs = (a, n) => (Array.isArray(a) ? a : []).slice(0, n).map(x => String(x).slice(0, 60));
-  const growPart = p => ({ id: String(p.id), at: Number(p.at) || 0, d: !!p.d, title: String(p.title || "").slice(0, 80), skills: strs(p.s, 120), more: strs(p.x, 120), unk: strs(p.u, 10), h: String(p.h || "").slice(0, 40), k: Array.isArray(p.k) ? [Number(p.k[0]) || 0, String(p.k[1]).slice(0, 20)] : null });
+  const growPart = p => ({ id: String(p.id), at: Number(p.at) || 0, d: !!p.d, title: String(p.title || "").slice(0, 80), skills: strs(p.s, 120), more: strs(p.x, 120), add: strs(p.n, 40), unk: strs(p.u, 10), h: String(p.h || "").slice(0, 40), k: Array.isArray(p.k) ? [Number(p.k[0]) || 0, String(p.k[1]).slice(0, 20)] : null });
   function watchGrow(t, cid, cb, onErr) {
     let off = null, dead = false;
     init().then(({ D, db }) => {
@@ -1143,7 +1143,13 @@ window.CocLive = (() => {
     b.addEventListener("click", () => { if (!document.querySelector("dialog[open]")) help(where()); });
     box.append(b);
   }
-  return { secNew, helpButton, boardLink, toOpener, plainClick, winName, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  // 누르고 있는 자리는 다시 그리지 않게: 서버에서 온 것으로 다시 그리는 순간에 단추를 누르고 있으면 새 단추로 바뀌어 클릭이 사라졌음(2026-12-23)
+  let press = null;
+  document.addEventListener("pointerdown", e => { press = { el: e.target, end: Date.now() + 3000 }; }, true);
+  document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
+  ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
+  const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
+  return { held, secNew, helpButton, boardLink, toOpener, plainClick, winName, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
@@ -1265,7 +1271,10 @@ window.CocLive = (() => {
     box.append(a, del);
     return box;
   }
+  let laterAt = 0;
   function paint() {
+    clearTimeout(laterAt);
+    if (LIVE && LIVE.held(document.body)) { laterAt = setTimeout(paint, 60); return; } // 누르는 중이면 뗀 뒤에
     const all = load();
     $("n-all").textContent = all.length;
     $("n-6").textContent = all.filter(x => x.s.ed === "6").length;

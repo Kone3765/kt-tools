@@ -293,7 +293,7 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 /* 성장할 기능 목록 */
 .growlist { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: 8px; background: var(--succ-bg); color: var(--succ-ink); }
 .growlist > b { font-family: var(--font-display); font-size: 15.5px; white-space: nowrap; }
-.gl-items { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.gl-items { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 1 auto; min-width: 0; }
 .gl-item { font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; border-radius: 5px; padding: 3px 9px; border: 1px solid var(--succ-ink); background: var(--surface); color: var(--ink); white-space: nowrap; }
 .gl-item span { font-family: var(--font-num); margin-left: 5px; color: var(--muted); }
 .gl-item:hover { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
@@ -681,6 +681,9 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
 .gl-now .gl-in::-webkit-inner-spin-button, .gl-now .gl-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .gl-now:focus-within { box-shadow: 0 0 0 2px var(--grow); }
 .gl-hint { flex-basis: 100%; font-size: 12px; opacity: .9; }
+.gl-items:empty { display: none; }
+.gl-add { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gl-add .sel, .gl-add .fi { width: auto; max-width: 15em; height: 30px; padding-top: 2px; padding-bottom: 2px; font-size: 13px; }
 /* 2026-12-21 사용자: 직업·관심·성장 칸의 0은 안 보이게(빈칸 안내 글자 숨김), 확정 뒤 성장 칸은 숫자만(성장은 「성장할 기능」 ＋ 칸으로) */
 .sk td.in input::placeholder { color: transparent; }
 .sk td.in input.grin.glocked { background: transparent; border-color: transparent; cursor: default; }
@@ -853,6 +856,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
       <div class="growlist" id="growList" hidden>
         <b>성장할 기능</b>
         <div class="gl-items" id="glItems"></div>
+        <span class="gl-add" id="glAdd" hidden data-html2canvas-ignore></span>
         <small class="gl-hint" id="glHint" hidden data-html2canvas-ignore>＋ 칸엔 이번 시나리오에서 오른 만큼만 적어요(예: 1D10에서 4 → 4). 성장 칸에 알아서 더해지고, 「변경 저장」을 하면 다음 시나리오는 다시 빈칸부터예요.</small>
         <button type="button" class="btn small" id="clearSucc" data-html2canvas-ignore>성공 체크 모두 지우기</button>
       </div>
@@ -1466,7 +1470,7 @@ window.CocLive = (() => {
     if (v.id && Array.isArray(s) && s.length && !q.some(p => p.id === v.id)) q.push({ id: v.id, at: v.at, title: v.title, s }); // 예전 키퍼 페이지가 보낸 것
     return q;
   };
-  // log = { h: 로그 파일 해시, k: [이 캐릭터 판정 수, 내용 해시], x: 봤지만 안 고른 기능, u: 시트에 없는 이름, d: 마지막 체력 0(로스트) } — 받은 시트가 같은 로그로 두 번 성장하지 않게
+  // log = { h: 로그 파일 해시, k: [이 캐릭터 판정 수, 내용 해시], x: 봤지만 안 고른 기능, n: s 가운데 시트에 없어서 새로 넣을 기능, u: 시트에 없는 이름, d: 마지막 체력 0(로스트) } — 받은 시트가 같은 로그로 두 번 성장하지 않게
   async function sendGrow(t, cid, title, skills, log) {
     const { D, db } = await init();
     const r = D.ref(db, "g/" + t + "/" + cid), p = Object.assign({ id: rid(10), at: Date.now(), title: String(title || "").slice(0, 80), s: skills }, log);
@@ -1526,7 +1530,7 @@ window.CocLive = (() => {
   }
   // 플레이어: 내 시트에 온 성장 체크 지켜보기. cb({ id, at, title, skills, lk, rc, pt: 같은 세션 사람들 | null, parts: 최근에 보낸 것들(오래된 것부터) } | null)
   const strs = (a, n) => (Array.isArray(a) ? a : []).slice(0, n).map(x => String(x).slice(0, 60));
-  const growPart = p => ({ id: String(p.id), at: Number(p.at) || 0, d: !!p.d, title: String(p.title || "").slice(0, 80), skills: strs(p.s, 120), more: strs(p.x, 120), unk: strs(p.u, 10), h: String(p.h || "").slice(0, 40), k: Array.isArray(p.k) ? [Number(p.k[0]) || 0, String(p.k[1]).slice(0, 20)] : null });
+  const growPart = p => ({ id: String(p.id), at: Number(p.at) || 0, d: !!p.d, title: String(p.title || "").slice(0, 80), skills: strs(p.s, 120), more: strs(p.x, 120), add: strs(p.n, 40), unk: strs(p.u, 10), h: String(p.h || "").slice(0, 40), k: Array.isArray(p.k) ? [Number(p.k[0]) || 0, String(p.k[1]).slice(0, 20)] : null });
   function watchGrow(t, cid, cb, onErr) {
     let off = null, dead = false;
     init().then(({ D, db }) => {
@@ -1967,7 +1971,13 @@ window.CocLive = (() => {
     b.addEventListener("click", () => { if (!document.querySelector("dialog[open]")) help(where()); });
     box.append(b);
   }
-  return { secNew, helpButton, boardLink, toOpener, plainClick, winName, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  // 누르고 있는 자리는 다시 그리지 않게: 서버에서 온 것으로 다시 그리는 순간에 단추를 누르고 있으면 새 단추로 바뀌어 클릭이 사라졌음(2026-12-23)
+  let press = null;
+  document.addEventListener("pointerdown", e => { press = { el: e.target, end: Date.now() + 3000 }; }, true);
+  document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
+  ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
+  const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
+  return { held, secNew, helpButton, boardLink, toOpener, plainClick, winName, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
@@ -3859,7 +3869,7 @@ window.CocLive = (() => {
     });
     C.extra.filter(x => x.wsk).concat(C.extra.filter(x => !x.wsk && !x.dup)).forEach(x => { if (x.succ && x._row) items.push([extraLabel(x) || "추가 기능", extraTotal(x), x._row.tr, "x:" + x.id]); });
     growListRender(items); // 기능마다 「＋ 이번에 오른 만큼」 칸(sheet_live.js)
-    $("growList").hidden = items.length === 0;
+    $("growList").hidden = !items.length && $("glAdd").hidden; // 확정한 시트는 「＋ 기능 넣기」가 있어서 늘 보임
     $("clearSucc").disabled = busy;
   }
 
@@ -5036,6 +5046,7 @@ window.CocLive = (() => {
     if (!scAnswer) return;
     const title = $("scName").value.trim();
     if (!title) { $("scErr").hidden = false; $("scName").focus(); return; }
+    if (!scenGrowReady()) return;
     scAnswer({ title, lost: $("scLost").checked, notes: { after: $("scAfter").value.trim(), artifact: $("scArt").value.trim(), spell: $("scSpell").value.trim(), memo: $("scMemo").value.trim() } });
   });
   $("scName").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("scOk").click(); } });
@@ -6205,6 +6216,7 @@ window.CocLive = (() => {
     a.hidden = !on || boardOpen;
     if (on) a.href = livePbLink(on.t, on.title);
   }
+  var liveBoxAt = 0;
   function paintLive() {
     if (ksDrawing) return; // 남의 시트를 그리는 중(내 시트의 연결·은닉 메모는 그대로)
     liveNav();
@@ -6214,6 +6226,8 @@ window.CocLive = (() => {
     secPaint();
     const box = $("liveBox");
     if (!box) return; // 보기 전용 시트에선 지워져 있음
+    clearTimeout(liveBoxAt);
+    if (liveHeld(box)) { liveBoxAt = setTimeout(paintLive, 60); return; }
     const v = LIVE && C && !viewMode ? liveMap[C.id] : null;
     if (!v) { box.hidden = true; return; }
     box.hidden = false;
@@ -6859,10 +6873,16 @@ window.CocLive = (() => {
     livePublish(t);
     liveRepaint();
   }
+  const liveHeld = el => !!LIVE && LIVE.held(el); // 그 안의 단추를 누르고 있는 중인지(뗀 뒤에 다시 그림)
   // 여러 번 몰려와도 한 번만 다시 그림. requestAnimationFrame은 뒤에 깔린 탭에서 안 돌아서 타이머로(뒤 탭에서도 갱신)
   function liveRepaint() {
     if (liveRaf) return;
-    liveRaf = setTimeout(() => { liveRaf = 0; if (boardOpen) paintBoard(); }, 120);
+    const go = () => {
+      if (boardOpen && liveHeld($("board"))) { liveRaf = setTimeout(go, 50); return; }
+      liveRaf = 0;
+      if (boardOpen) paintBoard();
+    };
+    liveRaf = setTimeout(go, 120);
   }
   const liveBoardRows = () => ((liveRows[boardView] || {}).rows || []);
   const boardSrc = e => (e.src === "live" ? " · " + (e.at ? fmtTime(e.at) + " 수정" : "실시간") : " · 파일");
@@ -7373,7 +7393,7 @@ window.CocLive = (() => {
       d.className = "dlg";
       d.id = "mkPickDlg";
       d.setAttribute("aria-labelledby", "mkpTitle");
-      d.innerHTML = '<h2 id="mkpTitle"></h2><p id="mkpBody"></p><div class="field"><label for="mkpSel">참가할 캐릭터</label><select class="fi" id="mkpSel"></select></div>' +
+      d.innerHTML = '<h2 id="mkpTitle"></h2><p id="mkpBody"></p><div class="field" style="margin-bottom:14px"><label for="mkpSel">참가할 캐릭터</label><select class="fi" id="mkpSel"></select></div>' +
         '<div class="dlg-actions"><button type="button" class="btn" id="mkpNew">새 캐릭터 만들기</button><button type="button" class="btn primary" id="mkpUse">이 캐릭터로 참가</button></div>';
       document.body.appendChild(d);
     }
@@ -8460,9 +8480,11 @@ window.CocLive = (() => {
   function liveSkillEntries(c) {
     return withChar(c, () => {
       const out = [], of = {}, add = (label, off, key) => { if (label) out.push(of[key] = { label, off }); };
+      const empty = id => { const f = entFam({ key: id }), st = peekSkill(id); return !!(f && f.blank && !st.job && !st.hobby && !st.grow); }; // 전문분야도 점수도 없는 기본 줄(「과학」 1)
       SKILLS.forEach(s0 => {
         const off = !!(s0.cm || s0.noCheck);
         add(skillLabel(s0), off, s0.id);
+        if (of[s0.id] && empty(s0.id)) of[s0.id].empty = true;
         dupsOf(s0.id).forEach(x => add(extraLabel(x), off, "x:" + x.id));
       });
       C.extra.filter(x => !x.dup).forEach(x => add(extraLabel(x), false, "x:" + x.id));
@@ -8483,17 +8505,171 @@ window.CocLive = (() => {
     let hit = entries.find(e => key(e) === n);
     if (!hit) hit = entries.filter(e => key(e).length >= 2 && n.startsWith(key(e))).sort((a, b) => key(b).length - key(a).length)[0];
     if (!hit && lang(n)) hit = sk.find(e => key(e) === lang(n) || lang(key(e)) === lang(n));
+    if (!hit && /^(언어\()?모국어/.test(n)) hit = sk.find(e => /^(언어\()?모국어/.test(key(e)));
     if (!hit) hit = sk.find(e => spec(key(e)) === n);
     if (!hit) { const fam = sk.filter(e => { const k = key(e); return k.split("(")[0] === n || (k.startsWith("언어(") && k.slice(3).split(/[:)]/)[0] === n); }); if (fam.length === 1) hit = fam[0]; }
     return hit || null;
   }
-  // 판정들 → { got: 기능 → 성공 횟수, bon: 보너스 주사위로만 성공한 기능(7판), off: 성장 없는 기능, not: 기능이 아닌 판정, unk: 시트에 없는 이름 }
+  // ---- 시트에 없는 기능도 성장(2026-12-23 사용자 요청: 비밀 지식 같은 희귀 기능, 「성장할 기능」에서 바로 기능 추가) ----
+  const rareList = () => (typeof RARE === "undefined" ? [] : RARE); // 룰북 희귀 기능(7판에만)
+  const famLabel = (fi, spec) => (liveED === "7" ? specLabel(MK_FAMS[fi], spec) : famName(fi) + "(" + spec + ")");
+  // 이름 → 룰북 기능이면 { label: 시트에 적힐 이름, sure: 룰북 목록에 있는 것인지, row: 만들 줄 모양(희귀 기능) | fi·spec: 전문분야 계열 }, 아니면 null
+  function bookSkill(text) {
+    const raw = String(text || "").trim().replace(/[（【「『〈《［\[]/g, "(").replace(/[）】」』〉》］\]]/g, ")"), m = raw.match(/^(.+?)\s*\((.+)\)$/);
+    const n = liveNormSkill(raw), fam = m ? liveNormSkill(m[1]) : n, spec = m ? m[2].replace(/^\s*외국어\s*(?::|$)/, "").trim().slice(0, 30) : "", ns = liveNormSkill(spec);
+    if (!n || /^모국어/.test(ns)) return null;
+    for (const r of rareList()) {
+      const list = r.spec || [], own = liveNormSkill(r.name) === fam;
+      const hit = list.map(s => s.name).find(s => { const k = liveNormSkill(s); return k === n || (own && !!ns && (k === ns || k === ns + "지식")); }); // 「꿈 지식」 · 「비밀 지식(꿈)」도
+      if (hit || (own && list.length)) return { label: specLabel(r.name, hit || spec), sure: true, row: { fam: r.name, spec: hit || spec, base: specBase(r.name, hit || spec) || 0 } };
+      if (own) return { label: r.name, sure: true, row: { name: r.name, base: r.base || 0 } };
+    }
+    const all = MK_FAMS.map((_, fi) => fi), lang = k => /^(언어|외국어|언어\(외국어\))$/.test(k), same = (fi, t) => mkSpecList(fi).find(s => liveNormSkill(s) === t) || mkSpecList(fi).find(s => liveNormSkill(s).split("/").includes(t)); // 「라이플」 → 「라이플/산탄총」
+    let fi = all.find(i => { const k = liveNormSkill(famName(i)); return k === fam || k.split("/").includes(fam) || (lang(k) && lang(fam)); });
+    if (fi != null) { const hit = same(fi, ns); return spec ? { label: famLabel(fi, hit || spec), sure: !!hit, fi, spec: hit || spec } : null; }
+    fi = all.find(i => same(i, n)); // 「물리학」처럼 전문분야만
+    return fi == null ? null : { label: famLabel(fi, same(fi, n)), sure: false, fi, spec: same(fi, n) };
+  }
+  // 그 이름의 기능 줄 열쇠(C = 그 시트). 없으면 만듦: 룰북 기능이면 그 줄 모양으로, 아니면 「수동 추가」에 적은 이름 그대로. b = 이미 고른 것
+  function skillRowFor(text, b) {
+    const name = String(text || "").trim().slice(0, 60), find = l => { const t = liveNormSkill(l), e = t && allSkillEntries().find(x => liveNormSkill(x.label) === t); return e ? e.key : ""; };
+    b = b || bookSkill(name);
+    const had = find(name) || (b && find(b.label));
+    if (had || !name) return had || "";
+    const made = b && b.fi != null && mkAddSpec(b.fi, b.spec); // 비어 있는 기본 줄이 있으면 거기에. 6판 운전처럼 한 줄뿐인 계열이면 null
+    if (made) return find(made);
+    const head = SKILLS.find(s => s.name && s.name === name.split(/[(（]/)[0].trim()), base = typeof knownBase === "function" ? knownBase(name) : head && head.base;
+    const x = Object.assign({ id: uid() }, (b && b.row) || { name: b ? b.label : name, base: Number.isFinite(base) ? base : 0 }, { job: 0, hobby: 0, grow: 0 });
+    C.extra.push(x);
+    return "x:" + x.id;
+  }
+  // 성공 체크를 켬(C = 그 시트). 성장 체크를 안 하는 기능(크툴루 신화·재력)이면 false
+  function skillSucc(key) {
+    const x = key.startsWith("x:") ? C.extra.find(y => "x:" + y.id === key) : null, s = SKILL_BY_ID[key];
+    if (!x && (!s || s.cm || s.noCheck)) return false;
+    (x || skillState(key)).succ = true;
+    return true;
+  }
+  // 기능 고르기 칸(보상 · 「＋ 빠뜨린 성장」 · 「성장할 기능」의 기능 넣기가 같이 씀): 시트의 기능 + 시트에 없는 희귀 기능 + 직접 입력
+  // 고른 값: 시트 줄의 열쇠 / "new:<계열>"·"fam:<희귀 계열>"(옆 칸에 전문분야) / "book:<희귀 기능>" / "name:"(옆 칸에 이름)
+  // o = { label, first: 첫 줄 글자, grow: 「성장할 기능」용 — 성공 체크할 수 있고 아직 안 한 것만, 시트에 없는 것이 위로 }
+  function skillPicker(o) {
+    if (!$("svSpecList")) document.body.appendChild(Object.assign(document.createElement("datalist"), { id: "svSpecList" }));
+    const sel = Object.assign(document.createElement("select"), { className: "sel" }), sp = Object.assign(document.createElement("input"), { className: "fi sv-spec", autocomplete: "off", maxLength: 40, hidden: true });
+    sel.setAttribute("aria-label", o.label);
+    sp.setAttribute("list", "svSpecList");
+    const eg = v => (v.startsWith("new:") ? mkSpecList(+v.slice(4))[0] || (MK_FAMS[+v.slice(4)] === "lang" || /외국어/.test(famName(+v.slice(4))) ? "영어" : "노래") : "꿈 지식");
+    const specs = v => (v.startsWith("new:") ? mkSpecList(+v.slice(4)) : v.startsWith("fam:") ? ((rareList().find(r => r.name === v.slice(4)) || {}).spec || []).map(s => s.name) : []);
+    const show = go => {
+      const v = sel.value;
+      sp.hidden = !/^(new|fam|name):/.test(v);
+      if (sp.hidden) return;
+      sp.placeholder = v === "name:" ? "기능 이름" : "전문분야 (예: " + eg(v) + ")";
+      sp.setAttribute("aria-label", v === "name:" ? "기능 이름" : "전문분야");
+      if (go) sp.focus();
+    };
+    sp.addEventListener("focus", () => $("svSpecList").replaceChildren(...specs(sel.value).map(t => new Option(t))));
+    sel.addEventListener("change", () => { sp.value = ""; show(true); });
+    function fill() {
+      const ents = allSkillEntries().filter(e => e.label), have = new Set(ents.map(e => liveNormSkill(e.label))), opts = [], famAt = {}, famSeen = new Set();
+      const no = e => { const x = e.key.startsWith("x:") ? C.extra.find(y => "x:" + y.id === e.key) : null, s = SKILL_BY_ID[e.key]; return !!(x || peekSkill(e.key)).succ || !!(s && (s.cm || s.noCheck)); };
+      // 전문분야 기능: 전문분야가 빈 줄은 「예술/공예(전문분야)」 하나로(고르면 전문분야 칸이 나오고, 그 줄이 없으면 새로 만듦),
+      // 이미 전문분야가 있는 줄(예술/공예(사진) 등)은 그대로 골라서 성장. 빈 줄이 없는 계열은 그 계열 마지막 줄 뒤에 (전문분야)
+      ents.forEach(e => {
+        const f = entFam(e);
+        if (f && f.blank) { if (!famSeen.has(f.fi)) { famSeen.add(f.fi); opts.push(new Option(famName(f.fi) + "(전문분야)", "new:" + f.fi)); } return; }
+        if (!o.grow || !no(e)) opts.push(new Option(e.label + (o.grow ? "" : " (" + (e.total == null ? "–" : e.total) + ")"), e.key));
+        if (f) famAt[f.fi] = opts.length;
+      });
+      MK_FAMS.map((_, fi) => fi).filter(fi => !famSeen.has(fi) && !famSingle(fi)).sort((x, y) => (famAt[y] ?? 1e9) - (famAt[x] ?? 1e9)).forEach(fi => {
+        const n = new Option(famName(fi) + "(전문분야)", "new:" + fi);
+        if (famAt[fi] == null) opts.push(n); else opts.splice(famAt[fi], 0, n);
+      });
+      const rare = rareList().flatMap(r => {
+        const many = !!(r.spec && r.spec.length);
+        return (many ? r.spec.map(s => specLabel(r.name, s.name)) : [r.name]).filter(t => !have.has(liveNormSkill(t))).map(t => new Option(t + " (" + bookSkill(t).row.base + ")", "book:" + t)).concat(many ? new Option(r.name + "(전문분야)", "fam:" + r.name) : []);
+      });
+      const group = (t, list) => { if (!list.length) return []; const g = document.createElement("optgroup"); g.label = t; g.append(...list); return [g]; };
+      const own = new Option("직접 입력…", "name:"), first = new Option(o.first, "");
+      sel.replaceChildren(first, ...(o.grow ? [own, ...group("희귀 기능", rare), ...group("시트의 기능", opts)] : [...opts, ...group("희귀 기능", rare), own]));
+      sel.value = "";
+      sp.value = "";
+      show();
+    }
+    // 고른 것 → null(안 고름) | { err: 모자란 것 } | { key: 시트의 줄 } | { name, b } — 뒤의 것은 skillRowFor로 줄을 찾거나 만듦
+    function read() {
+      const v = sel.value, t = sp.value.trim().replace(/\s+/g, " "), spec = t.replace(/[()（）]/g, "").slice(0, 30);
+      if (!v) return null;
+      if (v === "name:") return t ? { name: t } : { err: "기능 이름을 적어 주세요." };
+      if (v.startsWith("book:")) return { name: v.slice(5) };
+      if (v.startsWith("fam:")) return spec ? { name: specLabel(v.slice(4), spec) } : { err: v.slice(4) + "의 전문분야를 적어 주세요(예: " + eg(v) + ")." };
+      if (!v.startsWith("new:")) return { key: v };
+      const fi = +v.slice(4), one = SKILL_BY_ID[MK_FAMS[fi]];
+      if (!spec) return { err: famName(fi) + "의 전문분야를 적어 주세요(예: " + eg(v) + ")." };
+      // 6판 운전은 한 줄만이라 이미 다른 전문 분야가 있으면 새로 못 만듦
+      if (one && typeof MULTI !== "undefined" && !MULTI.has(one.id) && peekSkill(one.id).spec && norm(peekSkill(one.id).spec) !== norm(spec)) return { err: famName(fi) + "은(는) 한 줄만 있어서 이미 있는 「" + skillLabel(one) + "」을 골라 주세요." };
+      const label = famLabel(fi, spec);
+      return { name: label, b: { fi, spec, label } };
+    }
+    fill();
+    return { sel, sp, fill, show, read };
+  }
+  // 「성장할 기능」의 「＋ 기능 넣기」: 고르면 성공 체크를 켜고 ＋ 칸으로 감. 시트에 없는 기능이면 줄도 만듦. can = 확정한 내 시트
+  function growAddPaint(can) {
+    const box = $("glAdd");
+    box.hidden = !can;
+    if (!can) return;
+    if (!box._pk) {
+      const pk = box._pk = skillPicker({ label: "성장할 기능 넣기", first: "＋ 기능 넣기…", grow: true }), ok = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: "넣기", hidden: true });
+      pk.sel.id = "glAddSel";
+      pk.sel.addEventListener("change", () => { ok.hidden = pk.sp.hidden; if (ok.hidden) growAdd(pk); });
+      ok.addEventListener("click", () => growAdd(pk));
+      pk.sp.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); growAdd(pk); } });
+      box.append(pk.sel, pk.sp, ok);
+      box._ok = ok;
+    }
+    [...box.children].forEach(el => { el.disabled = busy; });
+    const key = JSON.stringify([C.id, allSkillEntries().map(e => [e.label, !!(e.key.startsWith("x:") ? C.extra.find(y => "x:" + y.id === e.key) : peekSkill(e.key)).succ])]);
+    if (box._key === key || box.contains(document.activeElement)) return; // 고르는 중엔 목록을 안 바꿈
+    box._key = key;
+    box._pk.fill();
+    box._ok.hidden = true;
+  }
+  function growAdd(pk) {
+    const p = !C || busy || viewMode ? null : pk.read();
+    if (!p) return;
+    if (p.err) { setStatus(p.err, true); pk.sp.focus(); return; }
+    const had = new Set(allSkillEntries().map(e => e.key)), key = p.key || skillRowFor(p.name, p.b), e = allSkillEntries().find(x => x.key === key);
+    if (!e) return;
+    if (!skillSucc(key)) { setStatus("「" + e.label + "」 — 성장 체크를 하지 않는 기능이에요. 얻은 만큼 기능표의 성장 칸에 적어 주세요.", true); return; }
+    pk.sel.blur();
+    pk.sp.blur();
+    if (!had.has(key) || p.b) { saveSoon(); buildSkills(); buildWeapons(); }
+    else { const cb = growBoxOf(key); if (cb && !cb.checked) { cb.checked = true; cb.dispatchEvent(new Event("change", { bubbles: true })); } }
+    refresh();
+    const inp = [...$("glItems").children].filter(w => w.dataset.k === key).map(w => w.querySelector(".gl-in"))[0];
+    if (inp) inp.focus();
+    setStatus("「" + e.label + "」 " + (had.has(key) ? "성장할 기능에 넣었어요." : "시트에 새로 넣었어요(초기치 " + (e.total || 0) + (e.total ? "" : " — 「수동 추가」 표에서 고칠 수 있어요") + ").") + " 이번에 오른 만큼을 ＋ 칸에 적으세요.");
+  }
+  // 그 기능 줄의 성공 체크 칸
+  function growBoxOf(key) {
+    const r = key.startsWith("x:") ? (C.extra.find(y => "x:" + y.id === key) || {})._row : skillRows[key];
+    return r ? r.tr.querySelector(".okbox") : null;
+  }
+  const liveNotSkill = name => LIVE_NOT_SKILL.test(name) && !/비밀\s*지식/.test(name); // 「지식」이 들어 있다고 「비밀 지식」을 능력치 판정으로 보고 버리던 것
+  // 판정들 → { got: 기능 → 성공 횟수, fresh: got 가운데 시트에 없는 룰북 기능(넣으면 줄을 만듦), bon: 보너스 주사위로만 성공한 기능(7판), off: 성장 없는 기능, not: 기능이 아닌 판정, unk: 시트에 없는 이름 }
   function liveTally(entries, rolls) {
-    const t = { got: new Map(), bon: new Set(), off: new Set(), not: new Set(), unk: new Set() }, plain = new Set();
+    const t = { got: new Map(), fresh: new Set(), bon: new Set(), off: new Set(), not: new Set(), unk: new Set() }, plain = new Set();
     rolls.forEach(x => {
       if (!x.ok) return;
-      const e = liveMatchSkill(entries, x.name);
-      if (!e) { (LIVE_NOT_SKILL.test(x.name) ? t.not : t.unk).add(x.name); return; }
+      let e = liveMatchSkill(entries, x.name);
+      const b = !e || e.empty ? bookSkill(x.name) : null, fill = !!(e && b && b.fi != null && liveNormSkill(famName(b.fi)) === liveNormSkill(e.label)); // 「과학(천문학)」인데 시트엔 빈 「과학」 줄뿐 → 전문분야를 채워 넣을 것
+      if (!e || fill) {
+        if (!b && liveNotSkill(x.name)) { t.not.add(x.name); return; }
+        e = b && entries.find(y => !y.as && liveNormSkill(y.label) === liveNormSkill(b.label)); // 「비밀 지식(꿈)」 → 시트의 「비밀 지식(꿈 지식)」
+        if (!e && !fill && !(b && b.sure)) { t.unk.add(b ? b.label : String(x.name).trim().slice(0, 60)); return; }
+        if (!e) { e = b; t.fresh.add(b.label); }
+      }
       if (e.off) { t.off.add(e.label); return; }
       t.got.set(e.label, (t.got.get(e.label) || 0) + 1);
       if (liveED !== "7" || x.ok !== 2) plain.add(e.label);
@@ -8549,20 +8725,29 @@ window.CocLive = (() => {
   // 같은 방 로그를 다음 세션 뒤에 다시 뽑으면 앞부분이 지난번과 똑같음 → k가 맞는 만큼(다섯 판정부터)은 지난번 것
   function logSplit(c, h, rs, entries) {
     let cut = 0, by = "", all = false;
-    const seen = new Set();
+    const seen = new Set(), saw = new Set(); // saw = 앞부분이 같은 로그까지 쳐서, 넣을 때 본 기능
     logsIn(c).forEach(x => {
-      const k = x.l.k;
-      if (Array.isArray(k) && k[0] > 4 && k[0] > cut && k[0] <= rs.length && logKey(rs.slice(0, k[0]))[1] === k[1]) { cut = k[0]; by = x.by; }
+      const k = x.l.k, pre = Array.isArray(k) && k[0] > 4 && k[0] <= rs.length && logKey(rs.slice(0, k[0]))[1] === k[1];
+      if (pre && k[0] > cut) { cut = k[0]; by = x.by; }
+      if (pre || logFile(x.l.h) === logFile(h)) (Array.isArray(x.l.s) ? x.l.s : []).forEach(l => saw.add(liveNormSkill(l)));
       if (logFile(x.l.h) !== logFile(h)) return;
       by = x.by;
       if (Array.isArray(x.l.s)) x.l.s.forEach(l => seen.add(liveNormSkill(l))); else all = true;
     });
-    const t = liveTally(entries, all ? [] : rs.slice(cut)), old = new Set(liveTally(entries, all ? rs : rs.slice(0, cut)).got.keys());
+    const t = liveTally(entries, all ? [] : rs.slice(cut)), was = liveTally(entries, all ? rs : rs.slice(0, cut)), old = new Set(was.got.keys());
+    // 전에 넣을 때 「시트에 없는 이름」이라 버려진 희귀 기능 등은 아직 안 넣은 것 → 이번에 넣을 수 있게
+    was.fresh.forEach(l => {
+      if (saw.has(liveNormSkill(l)) || saw.has(liveNormSkill(l).split("(")[0])) return; // 뒤쪽: 전엔 빈 「과학」 줄에 체크했음
+      if (was.bon.has(l) && (!t.got.has(l) || t.bon.has(l))) t.bon.add(l); else t.bon.delete(l);
+      t.got.set(l, (t.got.get(l) || 0) + was.got.get(l));
+      t.fresh.add(l);
+      old.delete(l);
+    });
     [...t.got.keys()].forEach(l => { if (seen.has(liveNormSkill(l))) { t.got.delete(l); t.bon.delete(l); old.add(l); } else old.delete(l); });
     return { t, old: [...old], by };
   }
-  // 이름이 맞는 기능에 성공 체크(C = 그 시트). 체크한 기능 이름들을 돌려줌
-  function growTick(labels) {
+  // 이름이 맞는 기능에 성공 체크(C = 그 시트). 체크한 기능 이름들을 돌려줌. make = 시트에 없으면 새로 넣을 이름들
+  function growTick(labels, make) {
     const want = new Set(labels.map(liveNormSkill)), hit = [], on = (o, label) => { if (want.has(liveNormSkill(label))) { o().succ = true; hit.push(label); } };
     SKILLS.forEach(s0 => {
       if (s0.cm || s0.noCheck) return;
@@ -8570,6 +8755,8 @@ window.CocLive = (() => {
       dupsOf(s0.id).forEach(x => on(() => x, extraLabel(x)));
     });
     C.extra.filter(x => !x.dup).forEach(x => on(() => x, extraLabel(x)));
+    const got = new Set(hit.map(liveNormSkill)), may = new Set([...(make || [])].map(liveNormSkill));
+    labels.filter(l => may.has(liveNormSkill(l)) && !got.has(liveNormSkill(l))).forEach(l => { const k = skillRowFor(l); if (k && skillSucc(k)) hit.push(l); });
     return hit;
   }
   function liveGrowStyle() {
@@ -8601,28 +8788,35 @@ window.CocLive = (() => {
     box.appendChild(h);
     return box;
   }
-  const growOn = (v, hand) => [...v.t.got.keys()].filter(l => (hand.has(l) ? hand.get(l) : !v.t.bon.has(l)));
+  const growOn = (v, hand) => [...v.t.got.keys()].filter(l => (hand.has(l) ? hand.get(l) : !v.t.bon.has(l))).concat([...v.t.unk].filter(l => hand.get(l))); // 시트에 없는 이름은 손으로 켠 것만
+  const growMake = v => [...v.t.fresh, ...v.t.unk]; // 고르면 시트에 새로 넣을 것들
   function growChips(v, hand, none) {
     const chips = document.createElement("div"), on = growOn(v, hand);
     chips.className = "grow-chips";
     if (!v.t.got.size) chips.appendChild(mkSpan("grow-note", none || (v.old.length ? "새로 체크할 기능이 없어요." : "성장 체크할 기능이 없어요.")));
-    v.t.got.forEach((n, l) => {
-      const lab = document.createElement("label"), cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: on.includes(l) });
-      cb.addEventListener("change", () => hand.set(l, cb.checked));
-      lab.append(cb, l + (n > 1 ? " ×" + n : ""));
-      chips.appendChild(lab);
-    });
+    v.t.got.forEach((n, l) => chips.appendChild(growChip(l + (n > 1 ? " ×" + n : "") + (v.t.fresh.has(l) ? " — 시트에 새로 넣음" : ""), l, on, hand)));
     return chips;
   }
-  function growNotes(v, how) {
-    const not = [...v.t.not];
-    return [
+  function growChip(text, l, on, hand) {
+    const lab = document.createElement("label"), cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: on.includes(l) });
+    cb.addEventListener("change", () => hand.set(l, cb.checked));
+    lab.append(cb, text);
+    return lab;
+  }
+  function growNotes(v, hand) {
+    const not = [...v.t.not], unk = document.createElement("div");
+    if (v.t.unk.size) {
+      const chips = document.createElement("div");
+      chips.className = "grow-chips";
+      chips.append(...[...v.t.unk].map(l => growChip(l, l, growOn(v, hand), hand)));
+      unk.append(mkSpan("grow-note", "시트에 없는 이름이에요. 체크하면 시트에 넣고 성장 체크해요."), chips);
+    }
+    return (v.t.unk.size ? [unk] : []).concat([
       v.old.length && "이미 " + v.by + " 넣어서 뺀 기능: " + v.old.join(", "),
       v.t.bon.size && "보너스 주사위로 성공한 판정은 성장 표시를 안 해서(룰북 p.92) 꺼 뒀어요: " + [...v.t.bon].join(", "),
-      v.t.unk.size && "시트에 없는 이름이라 뺀 것: " + [...v.t.unk].join(", ") + " (" + how + ")",
       v.t.off.size && "성장 없는 기능: " + [...v.t.off].join(", "),
       not.length && "기능이 아닌 판정 " + not.length + "가지(" + not.slice(0, 6).join(", ") + (not.length > 6 ? " …" : "") + ")는 뺐어요"
-    ].filter(Boolean).map(x => mkSpan("grow-note", x));
+    ].filter(Boolean).map(x => mkSpan("grow-note", x)));
   }
   function liveGrowFromLog(t, file) {
     const r = liveRows[t];
@@ -8662,7 +8856,7 @@ window.CocLive = (() => {
         // 캐릭터별로 성공한 기능 모으기
         chars.forEach(ch => {
           const v = look(ch), box = growBox(nameOf(ch), "로그 이름: " + (who.filter(n => pick.get(n) === ch).join(", ") || "없음") + " · 판정 " + v.rs.length + "번 중 성공 " + v.rs.filter(x => x.ok).length + "번");
-          box.append(growChips(v, ch.hand), ...growNotes(v, "플레이어가 직접 체크해야 해요"));
+          box.append(growChips(v, ch.hand), ...growNotes(v, ch.hand));
           if (v.dead) box.querySelector(".grow-chips").append(growLost(ch, "로스트 (마지막 체력 0)"));
           list.appendChild(box);
         });
@@ -8711,7 +8905,7 @@ window.CocLive = (() => {
         send.disabled = true;
         try {
           // 같은 로그로 두 번 성장하지 않게 로그 정보도 같이(x = 봤지만 안 보낸 기능)
-          await Promise.all(jobs.map(j => LIVE.sendGrow(t, j.ch.x.e.cid, title, j.skills, { h, k: logKey(j.v.rs), x: [...j.v.t.got.keys()].filter(l => !j.skills.includes(l)).concat(j.v.old), u: [...j.v.t.unk].slice(0, 10), ...(j.lost ? { d: 1 } : {}) })));
+          await Promise.all(jobs.map(j => LIVE.sendGrow(t, j.ch.x.e.cid, title, j.skills, { h, k: logKey(j.v.rs), x: [...j.v.t.got.keys()].filter(l => !j.skills.includes(l)).concat(j.v.old), n: growMake(j.v).filter(l => j.skills.includes(l)), u: [...j.v.t.unk].filter(l => !j.skills.includes(l)).slice(0, 10), ...(j.lost ? { d: 1 } : {}) })));
           // 플레이어 보드 「세션 로그」에도(2026-12-22) — 고른 탭만. 실패해도 성공 체크는 이미 보냄
           let shared = "";
           if (up) {
@@ -8820,7 +9014,7 @@ window.CocLive = (() => {
       // 같은 로그 파일을 이미 넣었으면(직접 올림·「📜 세션 로그」·앞에 온 것) 그때 본 기능은 빼고 체크 — 같은 시나리오로 두 번 성장하지 않게
       const same = p.h ? logsIn(c).filter(x => logFile(x.l.h) === logFile(p.h)) : [];
       const all = same.some(x => !Array.isArray(x.l.s)), seen = new Set(same.flatMap(x => x.l.s || []).map(liveNormSkill));
-      const add = p.skills.filter(l => !all && !seen.has(liveNormSkill(l))), got = withChar(c, () => growTick(add)), ok = new Set(got.map(liveNormSkill));
+      const add = p.skills.filter(l => !all && !seen.has(liveNormSkill(l))), got = withChar(c, () => growTick(add, p.add)), ok = new Set(got.map(liveNormSkill));
       hit.push(...got);
       old.push(...p.skills.filter(l => !add.includes(l)));
       miss.push(...add.filter(l => !ok.has(liveNormSkill(l))), ...p.unk);
@@ -8837,7 +9031,7 @@ window.CocLive = (() => {
     saveNow();
     setStatus("키퍼가 " + (title ? "「" + title + "」 " : "") + "세션 로그로 성공 체크를 보냈어요" + (c !== C ? "(" + (c.prof.name || "이름 없음") + ")" : "") + ": " + (uniq(hit) || (old.length ? "이미 넣은 로그라 새로 체크한 건 없어요" : lost ? "성공한 기능은 없어요" : "이 시트에 맞는 기능이 없어요")) + "." + lost +
       (hit.length && old.length ? " 이미 넣은 로그의 " + josa(uniq(old), "은", "는") + " 뺐어요." : "") +
-      (twice.length ? " " + josa(uniq(twice), "은", "는") + " 같은 이름 기록에서 이미 성장 체크했어요 — 같은 시나리오면 체크를 푸세요." : "") + (miss.length ? " 못 찾은 이름은 직접 체크해 주세요: " + uniq(miss) + "." : ""));
+      (twice.length ? " " + josa(uniq(twice), "은", "는") + " 같은 이름 기록에서 이미 성장 체크했어요 — 같은 시나리오면 체크를 푸세요." : "") + (miss.length ? " 시트에 없는 이름은 「성장할 기능」의 「＋ 기능 넣기」로 넣을 수 있어요: " + uniq(miss) + "." : ""));
   }
 
   // ---- 플레이어: 「다녀온 시나리오」에 코코포리아 로그를 올려 성장 체크(2026-12-21 사용자 요청) ----
@@ -8933,6 +9127,9 @@ window.CocLive = (() => {
       if (document.activeElement !== inp) { const n = nowOf(key); inp.value = n ? String(n) : ""; }
     });
     $("glHint").hidden = !can || !items.length;
+    $("clearSucc").hidden = !items.length;
+    growAddPaint(can);
+    if (can && !items.length) $("growList").setAttribute("data-html2canvas-ignore", ""); else $("growList").removeAttribute("data-html2canvas-ignore"); // 기능이 없으면 시트 그림엔 안 넣음
   }
   // ---- 기록마다 그때 들어가 있던 세션과 함께한 사람(2026-12-22 사용자 요청: 지나간 시나리오에서 그 세션을 같이 볼 수 있게, 세션이 없어져도 이름은 남게) ----
   // sc.tb = { t: 세션, title, who: [[캐릭터, 플레이어], …] }. 이름은 키퍼 보드가 보내 준 것(이 브라우저 <저장소>:pt에 기억), 없으면 켜져 있는 플레이어 보드에서 한 번 읽음.
@@ -9100,44 +9297,16 @@ window.CocLive = (() => {
       $("svLuk").value = luk0 == null ? "" : String(luk0);
       $("svErr").hidden = true;
       // 시나리오 보상으로 오른 기능: 고르기 + 오른 만큼
-      const ents = allSkillEntries().filter(e => e.label);
       const addRow = () => {
-        const row = document.createElement("div");
+        const row = document.createElement("div"), pk = row._pk = skillPicker({ label: "오른 기능", first: "기능 고르기…" });
         row.className = "sv-row";
-        const sel = document.createElement("select");
-        sel.className = "sel";
-        sel.setAttribute("aria-label", "오른 기능");
-        sel.appendChild(new Option("기능 고르기…", ""));
-        // 전문분야 기능: 전문분야가 빈 줄은 「예술/공예(전문분야)」 하나로(고르면 전문분야 칸이 나오고, 그 줄이 없으면 새로 만듦),
-        // 이미 전문분야가 있는 줄(예술/공예(사진) 등)은 그대로 골라서 성장. 빈 줄이 없는 계열은 그 계열 마지막 줄 뒤에 (전문분야)
-        const opts = [], famAt = {}, famSeen = new Set();
-        ents.forEach(e => {
-          const f = entFam(e);
-          if (f && f.blank) { if (!famSeen.has(f.fi)) { famSeen.add(f.fi); opts.push(new Option(famName(f.fi) + "(전문분야)", "new:" + f.fi)); } return; }
-          opts.push(new Option(e.label + " (" + (e.total == null ? "–" : e.total) + ")", e.key));
-          if (f) famAt[f.fi] = opts.length;
-        });
-        MK_FAMS.map((_, fi) => fi).filter(fi => !famSeen.has(fi) && !famSingle(fi)).sort((x, y) => (famAt[y] ?? 1e9) - (famAt[x] ?? 1e9)).forEach(fi => {
-          const o = new Option(famName(fi) + "(전문분야)", "new:" + fi);
-          if (famAt[fi] == null) opts.push(o); else opts.splice(famAt[fi], 0, o);
-        });
-        opts.forEach(o => sel.appendChild(o));
-        const sp = Object.assign(document.createElement("input"), { className: "fi sv-spec", placeholder: "전문분야", autocomplete: "off" });
-        sp.hidden = true;
-        sp.setAttribute("aria-label", "전문분야");
-        sp.setAttribute("list", "svSpecList");
-        sel.onchange = () => {
-          const fi = sel.value.startsWith("new:") ? +sel.value.slice(4) : -1;
-          sp.hidden = fi < 0;
-          if (fi >= 0) { sp.placeholder = "전문분야 (예: " + ((mkSpecList(fi)[0]) || (MK_FAMS[fi] === "lang" ? "영어" : "노래")) + ")"; $("svSpecList").replaceChildren(...mkSpecList(fi).map(t => new Option(t))); sp.focus(); }
-        };
         const n = Object.assign(document.createElement("input"), { className: "fi", type: "number", placeholder: "+5" });
         n.inputMode = "numeric";
         n.setAttribute("aria-label", "오른 만큼");
         const del = Object.assign(document.createElement("button"), { type: "button", className: "xbtn", textContent: "×" });
         del.setAttribute("aria-label", "이 줄 빼기");
         del.onclick = () => row.remove();
-        row.append(sel, sp, n, del);
+        row.append(pk.sel, pk.sp, n, del);
         $("svSkRows").appendChild(row);
       };
       // 능력치 변화(신화 생물에게 근력·정신을 빼앗기는 등): 고르기 + 바뀐 뒤 값
@@ -9165,7 +9334,6 @@ window.CocLive = (() => {
       $("svAbOn").onchange = () => { $("svAb").hidden = !$("svAbOn").checked; if ($("svAbOn").checked && !$("svAbRows").children.length) addAbRow(); };
       $("svAbAdd").onclick = addAbRow;
       $("svAbNote").textContent = "빼앗긴 만큼이 아니라 바뀐 뒤 값을 적어요(예: 근력 " + (six ? "13에서 3을 빼앗겼으면 10" : "55에서 10을 빼앗겼으면 45") + "). " + (six ? "HP·MP·데미지 보너스·행운 등" : "체력·마력·피해 보너스 등") + "은 새 값으로 다시 계산되고, 기능 수치는 그대로예요.";
-      if (!$("svSpecList")) document.body.appendChild(Object.assign(document.createElement("datalist"), { id: "svSpecList" }));
       $("svSkRows").replaceChildren();
       $("svMoreOn").checked = !!how;
       $("svMore").hidden = !how;
@@ -9185,19 +9353,11 @@ window.CocLive = (() => {
         if (Number.isNaN(vl)) { err("행운은 0~99 사이 숫자로 적어 주세요."); $("svLuk").focus(); return; }
         const rewards = [];
         if ($("svMoreOn").checked) for (const row of $("svSkRows").children) {
-          const key = row.querySelector("select").value, t = row.querySelector('input[type="number"]').value.trim();
-          const spec = row.querySelector(".sv-spec").value.trim().replace(/[()（）]/g, "").slice(0, 30);
-          if (!key && !t) continue;
-          const n = Number(t);
-          if (!key || !t || !Number.isInteger(n) || !n || Math.abs(n) > 99) { err("오른 기능을 고르고, 오른 만큼을 숫자로 적어 주세요(예: 5)."); return; }
-          if (key.startsWith("new:")) {
-            const fi = +key.slice(4);
-            if (!spec) { err(famName(fi) + "의 전문분야를 적어 주세요(예: " + (mkSpecList(fi)[0] || "노래") + ")."); row.querySelector(".sv-spec").focus(); return; }
-            // 6판 운전은 한 줄만이라 이미 다른 전문 분야가 있으면 새로 못 만듦
-            const one = SKILL_BY_ID[MK_FAMS[fi]];
-            if (one && typeof MULTI !== "undefined" && !MULTI.has(one.id) && peekSkill(one.id).spec && norm(peekSkill(one.id).spec) !== norm(spec)) { err(famName(fi) + "은(는) 한 줄만 있어서 이미 있는 「" + skillLabel(one) + "」을 골라 주세요."); return; }
-          }
-          rewards.push({ key, n, spec });
+          const p = row._pk.read(), t = row.querySelector('input[type="number"]').value.trim(), n = Number(t);
+          if (!p && !t) continue;
+          if (!p || !t || !Number.isInteger(n) || !n || Math.abs(n) > 99) { err("오른 기능을 고르고, 오른 만큼을 숫자로 적어 주세요(예: 5)."); return; }
+          if (p.err) { err(p.err); row._pk.sp.focus(); return; }
+          rewards.push({ n, p });
         }
         const abCh = [];
         if ($("svAbOn").checked) for (const row of $("svAbRows").children) {
@@ -9236,13 +9396,7 @@ window.CocLive = (() => {
         const mx0 = derived().sanmax;
         rewards.forEach(r => {
           const n = r.n;
-          let key = r.key;
-          if (key.startsWith("new:")) { // 전문 분야 줄: 있으면 그 줄, 없으면 새로 만듦
-            const label = mkAddSpec(+key.slice(4), r.spec);
-            const hit = label && allSkillEntries().find(x => norm(x.label) === norm(label));
-            if (!hit) return;
-            key = hit.key;
-          }
+          const key = r.p.key || skillRowFor(r.p.name, r.p.b); // 시트에 없는 기능이면 줄을 만듦
           const e = allSkillEntries().find(x => x.key === key);
           if (!e) return;
           if (key.startsWith("x:")) { const x = C.extra.find(y => "x:" + y.id === key); if (!x) return; x.grow = (x.grow || 0) + n; }
@@ -9295,7 +9449,7 @@ window.CocLive = (() => {
     if ($("scGeCss")) return;
     const st = document.createElement("style");
     st.id = "scGeCss";
-    st.textContent = ".sc-ge{display:grid;gap:5px;margin-top:6px;padding-top:7px;border-top:1px dashed var(--line)}.sc-ge-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px}.sc-ge-k{font-size:12px;color:var(--muted);min-width:2.6em}.sc-ge input{width:3.4em;padding:2px 4px;font:inherit;font-family:var(--font-num);text-align:center;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}.sc-ge select{max-width:14em;font:inherit;padding:2px 4px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}.sc-ge-ab{font-size:12.5px;color:var(--muted);font-family:var(--font-num)}.sc-ge-note{font-size:12px;color:var(--muted)}";
+    st.textContent = ".sc-ge{display:grid;gap:5px;margin-top:6px;padding-top:7px;border-top:1px dashed var(--line)}.sc-ge-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px}.sc-ge-k{font-size:12px;color:var(--muted);min-width:2.6em}.sc-ge input{width:3.4em;padding:2px 4px;font:inherit;font-family:var(--font-num);text-align:center;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}.sc-ge input.sc-ge-sp{width:9em;text-align:left;font-family:inherit}.sc-ge select{max-width:14em;font:inherit;padding:2px 4px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}.sc-ge-ab{font-size:12.5px;color:var(--muted);font-family:var(--font-num)}.sc-ge-note{font-size:12px;color:var(--muted)}";
     document.head.appendChild(st);
   }
   // 「＋ 보상·능력치 변화 적기」 단추: 전엔 로그를 올린 직후 창에서만 적을 수 있어서, 로그가 없거나 「그대로예요」로 지나치면 넣을 곳이 없었음(2026-12-22)
@@ -9333,14 +9487,14 @@ window.CocLive = (() => {
   async function scenMoreEdit(sc, auto) {
     const target = C.id, rows = await scenAskStatus(sc, "edit"), now = C && C.id === target ? scenNow(sc) : null;
     if (!rows.length || !now) return;
-    const ge = auto._ge, typed = ge ? ge.rows.map(r => [r.ci, r.vi, r.p.label, r.inp.value]) : [], more = ge ? [ge.sel.value, ge.addIn.value] : ["", ""];
+    const ge = auto._ge, typed = ge ? ge.rows.map(r => [r.ci, r.vi, r.p.label, r.inp.value]) : [], more = ge && [ge.pick.sel.value, ge.pick.sp.value, ge.addIn.value];
     now.changes = scenMergeChanges(now.changes, rows);
     saveNow();
     openChar(C.id);
     auto.replaceChildren(auto.firstChild);
     if (!scenGrowEditor(now, auto)) return;
     typed.forEach(([ci, vi, label, v]) => { const r = auto._ge.rows.find(x => x.ci === ci && x.vi === vi && x.p.label === label); if (r) { r.inp.value = v; r.inp.dispatchEvent(new Event("input")); } });
-    [auto._ge.sel.value, auto._ge.addIn.value] = more;
+    if (more) { const g = auto._ge; [g.pick.sel.value, g.pick.sp.value, g.addIn.value] = more; g.pick.show(); }
   }
   // 「고치기」 창의 「이 기록에 정리된 변경」 칸: 성장·보상 줄은 수치 칸으로. 그렸으면 true(그 밖의 줄도 여기서 그림)
   function scenGrowEditor(sc, auto) {
@@ -9389,19 +9543,27 @@ window.CocLive = (() => {
     // 빠뜨린 성장 더하기
     const addRow = document.createElement("div");
     addRow.className = "sc-ge-row";
-    const sel = document.createElement("select");
-    sel.setAttribute("aria-label", "빠뜨린 성장 기능");
-    sel.appendChild(new Option("기능 고르기", ""));
-    ents.filter(e => e.total != null).forEach(e => sel.appendChild(new Option(e.label + " " + e.total, e.key)));
+    const pick = skillPicker({ label: "빠뜨린 성장 기능", first: "기능 고르기" }), bad = mkSpan("dlg-err", "");
+    pick.sel.className = "";
+    pick.sp.className = "sc-ge-sp";
+    bad.hidden = true;
     const addIn = Object.assign(document.createElement("input"), { type: "number", min: "0", max: "99", placeholder: "0", autocomplete: "off" });
     addIn.inputMode = "numeric";
     addIn.setAttribute("aria-label", "빠뜨린 성장 오른 만큼");
-    addRow.append(mkSpan("sc-ge-k", "＋"), "빠뜨린 성장", sel, "+", addIn);
+    addRow.append(mkSpan("sc-ge-k", "＋"), "빠뜨린 성장", pick.sel, pick.sp, "+", addIn, bad);
     ge.appendChild(addRow);
     ge.insertBefore(mkSpan("sc-ge-note", "오른 수치를 잘못 적었으면 여기서 고쳐요. 그 기능의 성장 칸과 뒤 기록 숫자도 같이 맞춰져요(0이면 그 줄을 지워요)."), ge.firstChild);
     auto.appendChild(ge);
-    auto._ge = { sc, rows, sel, addIn };
+    auto._ge = { sc, rows, pick, addIn, bad };
     return true;
+  }
+  // 「고치기」 저장 전: 빠뜨린 성장을 덜 적었으면 알려 주고 false
+  function scenGrowReady() {
+    const ge = ($("scAuto") || {})._ge, p = ge && ge.pick.read(), n = ge ? scClamp(ge.addIn.value) : 0;
+    const why = !ge ? "" : p && p.err && n ? p.err : !p && n ? "빠뜨린 성장의 기능을 골라 주세요." : p && !n ? "빠뜨린 성장이 얼마나 올랐는지 적어 주세요." : "";
+    if (ge) { ge.bad.textContent = why; ge.bad.hidden = !why; }
+    if (why) (p && p.err ? ge.pick.sp : p ? ge.addIn : ge.pick.sel).focus();
+    return !why;
   }
   // 「고치기」 저장 때: 고친 것 목록(상태 줄용) — 없으면 []
   function scenGrowApply(sc) {
@@ -9420,7 +9582,7 @@ window.CocLive = (() => {
     });
     // end(고친 줄의 끝 수치) 뒤로 d만큼 옮김: 성장 칸, 비교 기준, 그 뒤의 같은 기능 줄들(self = 고친 줄은 빼고).
     // 줄들은 「앞 줄의 끝 수치 = 다음 줄의 시작 수치」로 이어짐 — 옛 기록에 나중에 더한 줄이 있어 기록 순서와 달라도 이걸로 찾고, 사이에 점수를 고쳐 끊겼으면 뒤 기록의 다음 줄부터
-    const shift = (key, label, d, end, self) => {
+    const shift = (key, label, d, end, self, made) => {
       const e = allSkillEntries().find(x => x.key === key), cm = isCM(key), rows = [];
       C.scen.forEach((x, n) => (x.changes || []).filter(isG).forEach(ch => (ch.v || []).forEach((t, i) => {
         const p = t && !(self && self.v === ch.v && self.i === i) && scLineParse(t);
@@ -9432,7 +9594,7 @@ window.CocLive = (() => {
         const b = o.sk[key];
         if (o !== C.snap && !down && b && b.total != null && end != null && b.total < end) return; // 이 성장보다 먼저 찍힌 기준
         if (b) { if (b.total != null) b.total += d; if (Number.isFinite(b.grow)) b.grow += d; }
-        else if (o === C.snap && e) o.sk[key] = { label: e.label, total: e.total == null ? null : e.total - e.grow + d, grow: d }; // 지난 저장 뒤에 생긴 줄: 옛 기록에 넣은 몫만 기준으로(다음 저장에 또 안 잡히게)
+        else if ((o === C.snap || made) && e) o.sk[key] = { label: e.label, total: e.total == null ? null : e.total - e.grow + d, grow: d }; // 지난 저장 뒤에 생긴 줄: 옛 기록에 넣은 몫만 기준으로(다음 저장에 또 안 잡히게)
         if (cm && Number.isFinite(o.sanmax)) o.sanmax -= d;
       });
       for (let at = end, n = idx; at != null;) {
@@ -9456,11 +9618,12 @@ window.CocLive = (() => {
       ch.v[r.vi] = v ? scLineText(Object.assign({}, p, { n: v, b: p.b == null ? null : p.b + d })) : null;
       out.push(p.label + " " + signed(p.n) + "→" + (v ? signed(v) : "0"));
     });
-    const addKey = ge.sel.value, addN = scClamp(ge.addIn.value), e = addKey && addN > 0 && allSkillEntries().find(x => x.key === addKey);
+    const addN = scClamp(ge.addIn.value), p1 = addN > 0 ? ge.pick.read() : null, had = new Set(allSkillEntries().map(x => x.key));
+    const addKey = !p1 || p1.err ? "" : p1.key || skillRowFor(p1.name, p1.b), e = addKey && allSkillEntries().find(x => x.key === addKey), made = !!e && !had.has(addKey);
     if (e) {
-      const was = endSnap && endSnap.sk[addKey], a = was ? was.total : null, mx = endSnap ? endSnap.sanmax : null;
+      const was = endSnap && endSnap.sk[addKey], a = was ? was.total : made ? e.total : null, mx = endSnap ? endSnap.sanmax : null;
       const joined = sc.changes.some(ch => ch.k === "SAN 최대" && ch.v.some(t => (scArrow(t) || {}).b === String(mx))); // 이 기록의 「SAN 최대」 줄에 이어지면 그 줄이 늘어남
-      shift(addKey, e.label, addN, a);
+      shift(addKey, e.label, addN, a, null, made);
       let g = sc.changes.find(ch => ch.k === "성장");
       if (!g) { g = { k: "성장", v: [] }; sc.changes.unshift(g); }
       g.v.push(scLineText({ label: e.label, n: addN, a, b: a == null ? null : a + addN }));
@@ -9546,6 +9709,8 @@ window.CocLive = (() => {
     saveSoon();
     paintScen();
   }
+  const GROW_HOW = "「성공」에 체크하면 위 「성장할 기능」에 ＋ 칸이 생겨요. 이번에 오른 만큼을 거기에 적어요.";
+  document.addEventListener("click", e => { if (!viewMode && e.target instanceof Element && e.target.closest("#skgrid input.glocked")) setStatus(GROW_HOW); });
   // 성장 로그를 올린 뒤엔 직업·관심 포인트 고정(2026-12-21 사용자 요청: 「직업이랑 관심은 칸 고정, 성장 칸만」). 직업·공식 고르기도 포인트를 바꾸니 같이 막음
   function applyPtsLock() {
     if (!C || viewMode) return;
@@ -9557,7 +9722,7 @@ window.CocLive = (() => {
       const cb = i.closest("tr").querySelector(".okbox"), free = !!(cb && cb.disabled), on = gOn && !free;
       i.readOnly = on;
       i.classList.toggle("glocked", on);
-      i.title = gOn && free ? "지금까지 오른 수치를 합쳐서 적어요" : "";
+      i.title = gOn && free ? "지금까지 오른 수치를 합쳐서 적어요" : on ? GROW_HOW : "";
       if (on) i.tabIndex = -1; else i.removeAttribute("tabindex");
     });
     const on = !!C.ptsLock;
@@ -9642,7 +9807,7 @@ window.CocLive = (() => {
       sp.appendChild(names);
       if (!mine.size) sp.appendChild(mkSpan("grow-note", "코코포리아 이름이 시트 이름(" + (C.prof.name || "이름 없음") + ")과 달라서 못 찾았어요 — 위에서 이 캐릭터를 골라 주세요. KP·NPC는 고르지 마세요."));
       const box = growBox("성공한 기능", mine.size ? "판정 " + v.rs.length + "번 중 성공 " + v.rs.filter(x => x.ok).length + "번" : "");
-      box.append(growChips(v, hand, mine.size ? "" : "위에서 이 캐릭터를 고르면 나와요."), ...growNotes(v, "필요하면 기능표에서 직접 체크해 주세요"));
+      box.append(growChips(v, hand, mine.size ? "" : "위에서 이 캐릭터를 고르면 나와요."), ...growNotes(v, hand));
       list.replaceChildren(sp, box);
       if (dead()) {
         const lb = growBox("로스트"), chips = document.createElement("div");
@@ -9670,7 +9835,8 @@ window.CocLive = (() => {
       let sc = same && scenNow(same);
       // 같은 시나리오 기록에서 이미 성장 체크한 기능은 다시 안 켬(변경 저장까지 끝낸 뒤 은닉 로그를 더할 때 두 번 성장하던 것)
       const done = sc ? scenDone(sc) : new Set(), labels = chosen.filter(l => !done.has(liveNormSkill(l))), skip = chosen.filter(l => !labels.includes(l));
-      growTick(labels);
+      const fresh = growMake(v).filter(l => labels.includes(l));
+      growTick(labels, fresh);
       if (!C.ptsLock) C.ptsLock = { at: Date.now() }; // 이제부터 직업·관심 포인트 고정(성장 칸만)
       if (!sc) { sc = { id: uid(), at: Date.now(), title, changes: [], notes: {}, before: snapCopy() }; C.scen.push(sc); }
       scenTable(sc);
@@ -9679,14 +9845,14 @@ window.CocLive = (() => {
       scenMark(sc);
       if (!labels.length && !wait) sc.savedAt = at; // 새로 체크한 게 없으면 저장할 것도 없음 → 다음 시나리오의 「변경 저장」이 이 기록으로 안 잡히게
       sc.checks = [...new Set((Array.isArray(sc.checks) ? sc.checks : []).concat(labels))];
-      sc.logs = (Array.isArray(sc.logs) ? sc.logs : []).concat({ at, name: String(fname).slice(0, 80), h: hash, n: labels.length, s: [...v.t.got.keys()].concat(v.old), k: logKey(v.rs) }).slice(-20);
+      sc.logs = (Array.isArray(sc.logs) ? sc.logs : []).concat({ at, name: String(fname).slice(0, 80), h: hash, n: labels.length, s: [...new Set([...v.t.got.keys(), ...chosen, ...v.old])], k: logKey(v.rs) }).slice(-20);
       saveNow();
       openChar(C.id);
       const lostMsg = lost ? "마지막 체력이 0이라 「" + sc.title + "」 기록에 로스트로 표시했어요(아니면 기록의 「로스트」 체크를 끄세요)." : "";
       if (!labels.length) { setStatus([lostMsg, skip.length ? "새로 체크한 기능은 없어요 — 「" + sc.title + "」에서 이미 성장 체크했어요: " + skip.join(", ") + "." : ""].filter(Boolean).join(" ")); return; }
       const rows = await scenAskStatus(sc), now = C && C.id === target ? scenNow(sc) : null; // 이성·행운이 바뀌었는지 물음
       if (rows.length && now) { now.changes = scenMergeChanges(now.changes, rows); saveNow(); openChar(C.id); }
-      setStatus((locked ? "능력치를 확정했어요. " : "") + "「" + sc.title + "」" + (same ? "에 더해서 " : "에 ") + "성장 체크를 넣었어요: " + labels.join(", ") + "." + (skip.length ? " 이 시나리오에서 이미 체크한 " + josa(skip.join(", "), "은", "는") + " 뺐어요." : "") +
+      setStatus((locked ? "능력치를 확정했어요. " : "") + "「" + sc.title + "」" + (same ? "에 더해서 " : "에 ") + "성장 체크를 넣었어요: " + labels.join(", ") + "." + (fresh.length ? " 시트에 없던 기능은 새로 넣었어요: " + fresh.join(", ") + "." : "") + (skip.length ? " 이 시나리오에서 이미 체크한 " + josa(skip.join(", "), "은", "는") + " 뺐어요." : "") +
         (rows.length ? " " + rows.map(r => (r.k === "SAN" ? "이성 " : r.k === "보상" ? "보상 " : r.k + " ") + r.v[0]).join(", ") + "도 반영했어요." : "") + (lostMsg && " " + lostMsg) + " 성장 판정은 코코포리아에서 굴리고, 오른 수치를 적은 뒤 「변경 저장」을 누르세요.");
     });
     d.showModal();
