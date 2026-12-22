@@ -1079,12 +1079,25 @@ window.CocLive = (() => {
     if (/NOT_READY/.test(s)) return "아직 준비 중이에요 — 잠시 뒤 다시 눌러 주세요";
     if (/TOO_LONG/.test(s)) return "글이 너무 길어서 서버에 못 올렸어요(배경 글이나 은닉 메모를 줄여 주세요)";
     if (/IMG_TOO_BIG/.test(s)) return "그림이 너무 커서 서버에 못 올렸어요(이미지를 다시 넣어 주세요)";
+    if (/STORE_FULL/.test(s)) return "이 브라우저 저장 공간이 꽉 찼어요. 「내 캐릭터」에서 안 쓰는 캐릭터를 지워 주세요";
     if (/EMPTY_LOG/.test(s)) return "올릴 판정이 없어요(은닉 다이스는 안 올려요)";
     return "연결하지 못했어요 (" + s.slice(0, 80) + ")";
   };
 
+  // 이 브라우저에 적음. 저장 공간이 모자라면 다시 생기는 것(계정과 맞출 때 쓰는 기준본)을 지우고 한 번 더. 그래도 안 되면 false
+  function put(k, v) {
+    for (let i = 0; i < 2; i++) {
+      try { localStorage.setItem(k, v); return true; } catch (e) {}
+      try { Array.from({ length: localStorage.length }, (_, n) => localStorage.key(n)).filter(x => x && x.startsWith(BASE_KEY)).forEach(x => localStorage.removeItem(x)); } catch (e) { return false; }
+    }
+    return false;
+  }
   // 세션 만들기: 세션 코드 + 키퍼 키를 새로 뽑아 서버에 등록하고, 이 브라우저를 그 세션 키퍼로 올림
   async function createTable() {
+    // 키퍼 키를 이 브라우저에 못 적으면 창을 닫는 순간 그 세션 키퍼 보드를 다시 못 엶 → 자리가 있을 때만 만듦(2026-12-23). 저장을 아예 막아 둔 브라우저는 전처럼(주소의 키로만 씀)
+    let full = false;
+    try { if (localStorage.length >= 0 && !put("coc-room", "x".repeat(500))) full = true; localStorage.removeItem("coc-room"); } catch (e) {}
+    if (full) throw new Error("STORE_FULL");
     const { D, db, uid } = await init();
     const t = rid(12), k = rid(22);
     await D.set(D.ref(db, "tk/" + t), k);
@@ -1678,6 +1691,7 @@ window.CocLive = (() => {
     if (was && was.c && was.u !== at) bkPrev.set(cid, (bkPrev.get(cid) || []).concat(was).slice(-6));
     const x = syncRead();
     x[k] = Number(at) || 0;
+    x[k + "@"] = ltSig(ltClean(o && o.lt)); // 그때 세션 연결. 기준본을 못 남겼을 때(저장 공간 부족) 연결만 바뀐 걸 알아보게 — 전엔 「연동 멈추기」가 다른 기기에 안 전해졌음(2026-12-23)
     syncWrite(x);
     bk.delete(cid);
     if (!c) return;
@@ -1692,7 +1706,7 @@ window.CocLive = (() => {
     const k = syncKey(cid);
     if (!k) return;
     const x = syncRead();
-    if (k in x || (k + "~") in x) { delete x[k]; delete x[k + "~"]; syncWrite(x); }
+    if (k in x || (k + "~") in x) { delete x[k]; delete x[k + "~"]; delete x[k + "@"]; syncWrite(x); }
     bk.delete(cid);
     try { localStorage.removeItem(baseKey(cid)); } catch (e) {}
   }
@@ -1713,10 +1727,13 @@ window.CocLive = (() => {
     if (!s) return false;
     const sig = s + "|" + n.ih + "|" + ltSig(n.lt) + "|" + n.d;
     if (bk.get(cid) === sig) return true;
-    const b = baseOf(cid), ok = b && b.c ? b.ih === n.ih && b.lt === ltSig(n.lt) && canonOf(app, b.c) === canonOf(app, n.plain) : Math.floor(n.u) === Math.floor(s) && (!b || (b.ih === n.ih && b.lt === ltSig(n.lt)));
+    const b = baseOf(cid), l = ltSig(n.lt), l0 = b ? b.lt : syncRead()[syncKey(cid) + "@"];
+    const ok = (b ? l0 === l : l0 === undefined || l0 === l) && (b && b.c ? b.ih === n.ih && canonOf(app, b.c) === canonOf(app, n.plain) : Math.floor(n.u) === Math.floor(s) && (!b || b.ih === n.ih));
     if (ok) bk.set(cid, sig);
     return ok;
   }
+  // 지금 내용이 이 페이지에서 계정에 이미 올라갔는지(이 브라우저에 저장을 못 하는 동안엔 맞췄다고 적지 않으므로 따로 봄)
+  function uploaded(app, c, lt) { const n = bkNow(app, c, lt), up = bkUp.get(c.id); return !!up && up.sig === n.ih + "|" + ltSig(n.lt) + "|" + n.d; }
   // 이 기기의 시트가 마지막으로 계정과 맞춘 그대로인지(글·그림만): 지워도 계정에서 똑같이 되찾을 수 있음
   function kept(app, c) {
     const s = syncedU(c.id), b = baseOf(c.id);
@@ -2021,8 +2038,8 @@ window.CocLive = (() => {
   document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
-  return { held, secNew, helpButton, boardLink, toOpener, plainClick, winName, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
-    onAccount, googleLogin, logout, backupChar, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
+  return { held, secNew, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+    onAccount, googleLogin, logout, backupChar, uploaded, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
 <script>
@@ -5639,7 +5656,7 @@ window.CocLive = (() => {
   function setLive(id, v) {
     liveMap = readLiveMap();
     if (v) liveMap[id] = v; else delete liveMap[id];
-    try { localStorage.setItem(LIVE_MAP_KEY, JSON.stringify(liveMap)); } catch (e) {}
+    if (LIVE) LIVE.put(LIVE_MAP_KEY, JSON.stringify(liveMap));
   }
   const liveOf = id => (liveMap[id] && !liveMap[id].off ? liveMap[id] : null); // 지금 보내는 중인 것만
   // 계정 사본에 같이 넣는 세션 연결: 같은 구글 계정의 다른 기기에서도 그 세션에 이어짐(전엔 폰에서 불러온 시트를 고쳐도 키퍼 보드에 안 갔음, 2026-12-22)
@@ -5829,6 +5846,16 @@ window.CocLive = (() => {
       localStorage.setItem(STORE, out);
     }
   }
+  // 이 브라우저에 저장하지 못했고 계정에도 아직 없는 내용이 있으면, 창을 닫거나 다른 곳으로 갈 때 브라우저가 한 번 물어봄 — 인터넷까지 끊겨 있으면 말없이 사라졌음(2026-12-23).
+  // 저장에 실패한 동안에만 걸어 둠
+  var bookHeld = false;
+  function bookLeave(e) {
+    const safe = id => !book.chars[id] || bookIsBlank(id) || (bookBase[id] && bookStr(book.chars[id]) === bookBase[id].mem) || (livePullOk() && LIVE.uploaded(SHARE_APP, book.chars[id], liveLink(id)));
+    if (viewMode || bookOff || book.order.every(safe)) return;
+    e.preventDefault();
+    e.returnValue = true;
+  }
+  function bookHold(on) { if (on !== bookHeld) { bookHeld = on; window[on ? "addEventListener" : "removeEventListener"]("beforeunload", bookLeave); } }
   function bookStore() {
     if (liveSync || bookOff) return;
     if (bookQuiet) { if (C && bookBase[C.id]) bookBase[C.id].mem = bookStr(C); setTimeout(dockPaint, 0); return; }
@@ -5836,7 +5863,8 @@ window.CocLive = (() => {
     const strs = new Map(book.order.filter(id => book.chars[id] && !bookIsBlank(id)).map(id => [id, bookStr(book.chars[id])]));
     const out = '{"order":' + JSON.stringify([...strs.keys()]) + ',"chars":{' + [...strs].map(([id, s]) => JSON.stringify(id) + ":" + s).join(",") + '},"current":' + JSON.stringify(book.current || null) + "}";
     setTimeout(dockPaint, 0); // 💾 상태(저장 실패면 저장 함수가 표시를 남긴 뒤 그림)
-    if (out !== raw) bookPut(out);
+    if (out !== raw) try { bookPut(out); } catch (e) { bookHold(true); throw e; }
+    bookHold(false);
     bookRaw = out;
     bookSavedAt = Date.now();
     const now = Date.now(), next = {};
@@ -5913,7 +5941,7 @@ window.CocLive = (() => {
   const liveGoneRead = () => { try { const x = JSON.parse(localStorage.getItem(LIVE_GONE_KEY) || "[]"); return Array.isArray(x) ? x.filter(t => typeof t === "string") : []; } catch (e) { return []; } };
   function liveGoneSet(t, on) { const x = liveGoneRead().filter(y => y !== t); if (on) x.push(t); try { localStorage.setItem(LIVE_GONE_KEY, JSON.stringify(x.slice(-100))); } catch (e) {} }
   function saveLiveTables(gone) {
-    try { localStorage.setItem(LIVE_TABLES_KEY, JSON.stringify(liveTables)); } catch (e) {}
+    if (LIVE) LIVE.put(LIVE_TABLES_KEY, JSON.stringify(liveTables));
     if (gone) { liveTablesGone.add(gone); liveTablesBack.delete(gone); liveGoneSet(gone, true); }
     liveSyncTables();
   }
