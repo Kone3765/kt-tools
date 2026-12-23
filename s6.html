@@ -1024,11 +1024,17 @@ window.CocLive = (() => {
   // 플레이어 시트 올리기: 바뀐 게 없으면 안 보냄, 이미지는 바뀔 때만.
   // u = 시트의 마지막 수정 시각(updatedAt). 서버에 더 새 u가 있으면(같은 브라우저의 다른 탭에서 고침) 안 덮어씀 — 규칙도 더 옛 u는 거절
   // last = 서버에 올라간 것(확인됨), sending = 보내는 중인 것(같은 내용이면 그 결과를 같이 씀), picSent = 서버에 올라간 그림
-  const last = new Map(), known = new Map(), sending = new Map(), picSent = new Map(), secSeen = new Set(), secMust = new Map(), secOwn = new Set(); // secSeen = 서버에 남은 내 은닉 메모가 없는 걸 확인한 자리, secMust = 덮기 전에 확인할 자리(값 = 확인하는 중인 약속), secOwn = 계정 사본과 이미 맞춘 자리
+  const last = new Map(), known = new Map(), sending = new Map(), picSent = new Map(), secSeen = new Set(), secMust = new Map(), secOwn = new Set(), secHad = new Map(); // secSeen = 서버에 남은 내 은닉 메모가 없는 걸 확인한 자리, secMust = 덮기 전에 확인할 자리(값 = 확인하는 중인 약속), secOwn = 계정 사본과 이미 맞춘 자리, secHad = 그 자리에 이 창 시트가 한 번이라도 갖고 있던 글들
   // 이 시트가 모르던 세션 메모 자리(올릴 때 자리가 없거나, 칸에 처음 쓰기 시작함)
   const secNew = (t, cid) => { const key = t + "/" + cid; if (!secSeen.has(key) && !secOwn.has(key) && !secMust.has(key)) secMust.set(key, null); };
   // 구글 계정 사본(c)과 맞춤: 거기 있던 세션 메모는 이제 아는 것 — 두 기기에서 같이 쓰고 「이 기기 것」을 골랐는데, 세션에 남아 있던 다른 기기 글이 앞에 도로 붙던 것(2026-12-23)
   const secKnow = (cid, c) => Object.keys((c && c.secrets) || {}).forEach(t => { secOwn.add(t + "/" + cid); secMust.delete(t + "/" + cid); });
+  // 이 창 시트에 있던 글(옆 창에서 고쳐서 넘어온 것도)을 적어 둠: 서버에 그 글이 있으면 「모르던 메모」가 아님 — 옆 창이 올린 메모를 이 창에서 지우면 잠시 뒤 도로 돌아왔음(2026-12-23). 앞의 글을 품은 새 글이면 그것만 남김
+  const secFlat = v => String(v || "").replace(/\r\n?/g, "\n").trim();
+  const secHold = c => Object.keys((c && c.secrets) || {}).forEach(t => {
+    const key = t + "/" + c.id, s = secFlat(secText(c.secrets[t])), had = secHad.get(key) || [];
+    if (s && !had.some(x => x.includes(s))) secHad.set(key, had.filter(x => !s.includes(x)).concat(s).slice(-30));
+  });
   const strip = (k, v) => (k === "_row" ? undefined : v);
   const plainOf = c => Object.assign({}, c, { prof: Object.assign({}, c.prof, { img: "" }) });
   // ---- 은닉 메모(키퍼만 봄, 2026-12-22 사용자 요청) ----
@@ -1114,11 +1120,12 @@ window.CocLive = (() => {
     const me = { d, img }, end = () => { if (sending.get(key) === me) sending.delete(key); };
     sending.set(key, me);
     if (!(t in (c.secrets || {}))) secNew(t, c.id);
-    me.p = pushOne(t, c.id, key, d, img, u, again, secText((c.secrets || {})[t]));
+    secHold(c);
+    me.p = pushOne(t, c.id, key, d, img, u, again);
     me.p.then(end, end);
     return me.p;
   }
-  async function pushOne(t, cid, key, d, img, u, again, mine) {
+  async function pushOne(t, cid, key, d, img, u, again) {
     if (d.length > 200000) throw new Error("TOO_LONG");
     if (img.length > 400000) throw new Error("IMG_TOO_BIG");
     try {
@@ -1140,10 +1147,10 @@ window.CocLive = (() => {
         try { x = await p; } catch (e) { again(); throw e; }
         if (x.u > u) { again(); known.set(key, Math.max(known.get(key) || 0, x.u)); return x.u >= KICK_U ? "kicked" : "stale"; }
         try { o = JSON.parse(x.d); } catch (e) {}
-        const s = o && o.c && typeof o.c === "object" ? secOut(o, t) : "", flat = v => v.replace(/\r\n?/g, "\n").trim();
+        const s = o && o.c && typeof o.c === "object" ? secOut(o, t) : "";
         secMust.delete(key);
         secSeen.add(key);
-        if (s.trim() && !secOwn.has(key) && !flat(mine).includes(flat(s))) return { sec: s };
+        if (s.trim() && !secOwn.has(key) && !(secHad.get(key) || []).some(x => x.includes(secFlat(s)))) return { sec: s };
       }
       if (first && su && su === u && !again) { last.set(key, { d, img }); picSent.set(key, img); return false; } // 이미 올라가 있음(페이지를 열 때마다 그림까지 다시 올리던 것)
       const upd = { d, u, at: D.serverTimestamp() }, pic = picSent.get(key) !== img;
@@ -1603,6 +1610,7 @@ window.CocLive = (() => {
     if (was && was.c && was.u !== at) bkPrev.set(cid, (bkPrev.get(cid) || []).concat(was).slice(-6));
     const x = syncRead();
     x[k] = Number(at) || 0;
+    if (c) x[k + "="] = Number(c.updatedAt) || 0; else delete x[k + "="]; // 그때 시트의 수정 시각(uSame)
     x[k + "@"] = ltSig(ltClean(o && o.lt)); // 그때 세션 연결. 기준본을 못 남겼을 때(저장 공간 부족) 연결만 바뀐 걸 알아보게 — 전엔 「연동 멈추기」가 다른 기기에 안 전해졌음(2026-12-23)
     syncWrite(x);
     bk.delete(cid);
@@ -1613,13 +1621,16 @@ window.CocLive = (() => {
     // 자리가 모자라면 기준본은 안 남김(합치기 대신 어느 쪽을 쓸지 묻게 됨)
     try { localStorage.setItem(baseKey(cid), s); } catch (e) { try { localStorage.removeItem(baseKey(cid)); } catch (e2) {} }
   }
+  // 기준본이 없을 때(저장 공간 부족·아주 긴 시트) 맞춘 뒤로 안 고쳤는지. 고치면 수정 시각이 늘 달라지니, 맞춘 때의 수정 시각이나 계정 버전과 똑같을 때만 그대로인 것.
+  // 전엔 소수점을 떼고 견줘서, 시계가 앞선 기기가 올린 버전 바로 뒤에 고치면 번호가 겹쳐 「안 고침」이 되고 그 내용이 말없이 사라졌음(2026-12-23)
+  const uSame = (cid, u) => { const k = syncKey(cid), x = k ? syncRead() : {}, s = Number(x[k]) || 0, v = x[k + "="]; return !!s && (v === undefined ? Math.floor(u) === Math.floor(s) : u === s || u === v); };
   // 이 기기에서 시트를 지웠거나 계정 백업을 지움: 맞춘 기록을 잊음(예전 파일로 되살렸을 때 계정 것으로 말없이 바뀌거나 「백업됨」으로 보이지 않게)
   function forgetSync(cid) {
-    [secSeen, secOwn, secMust].forEach(m => [...m.keys()].forEach(x => { if (x.endsWith("/" + cid)) m.delete(x); })); // 되살리면 세션에 남은 은닉 메모도 다시 확인
+    [secSeen, secOwn, secMust, secHad].forEach(m => [...m.keys()].forEach(x => { if (x.endsWith("/" + cid)) m.delete(x); })); // 되살리면 세션에 남은 은닉 메모도 다시 확인
     const k = syncKey(cid);
     if (!k) return;
     const x = syncRead();
-    if (k in x || (k + "~") in x) { delete x[k]; delete x[k + "~"]; delete x[k + "@"]; syncWrite(x); }
+    if (k in x || (k + "~") in x) { delete x[k]; delete x[k + "~"]; delete x[k + "@"]; delete x[k + "="]; syncWrite(x); }
     bk.delete(cid);
     try { localStorage.removeItem(baseKey(cid)); } catch (e) {}
   }
@@ -1641,7 +1652,7 @@ window.CocLive = (() => {
     const sig = s + "|" + n.ih + "|" + ltSig(n.lt) + "|" + n.d;
     if (bk.get(cid) === sig) return true;
     const b = baseOf(cid), l = ltSig(n.lt), l0 = b ? b.lt : syncRead()[syncKey(cid) + "@"];
-    const ok = (b ? l0 === l : l0 === undefined || l0 === l) && (b && b.c ? b.ih === n.ih && canonOf(app, b.c) === canonOf(app, n.plain) : Math.floor(n.u) === Math.floor(s) && (!b || b.ih === n.ih));
+    const ok = (b ? l0 === l : l0 === undefined || l0 === l) && (b && b.c ? b.ih === n.ih && canonOf(app, b.c) === canonOf(app, n.plain) : uSame(cid, n.u) && (!b || b.ih === n.ih));
     if (ok) bk.set(cid, sig);
     return ok;
   }
@@ -1652,7 +1663,7 @@ window.CocLive = (() => {
     const s = syncedU(c.id), b = baseOf(c.id);
     if (!s) return false;
     const n = bkNow(app, c, null);
-    return b && b.c ? b.ih === n.ih && canonOf(app, b.c) === canonOf(app, n.plain) : Math.floor(n.u) === Math.floor(s) && (!b || b.ih === n.ih);
+    return b && b.c ? b.ih === n.ih && canonOf(app, b.c) === canonOf(app, n.plain) : uSame(c.id, n.u) && (!b || b.ih === n.ih);
   }
   // 서버까지 한 번 갔다 옴: 지켜보는 자리는 SDK가 기억한 값을 바로 줘서(폰을 다시 켠 직후엔 몇 시간 전 값) 옛 버전으로 통과해 최신 백업을 덮었음.
   // 이걸 기다린 뒤 읽으면 지금 값임. 오프라인이면 이어질 때까지 여기서 기다림
@@ -1951,7 +1962,7 @@ window.CocLive = (() => {
   document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
-  return { held, secNew, secKnow, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, uploaded, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
@@ -2557,8 +2568,9 @@ window.CocLive = (() => {
     const body = $("abilBody"), incomeBody = $("incomeBody");
     body.replaceChildren();
     incomeBody.replaceChildren();
-    const all = C.mode === "all", fixed = all || !!C.locked;
+    const all = C.mode === "all";
     ROLL_ROWS.forEach(r0 => {
+      const fixed = all || (!!C.locked && !(r0.key === "INC" && incOpen()));
       const tr = document.createElement("tr");
       const r = rowFor(C, r0.key), custom = !!(C.dice && C.dice[r.key]);
       const formula = fmtF(r);
@@ -2686,11 +2698,16 @@ window.CocLive = (() => {
     C.ehist.push(f ? { at, key, dice, f } : { at, key, dice });
     if (C.ehist.length > 300) C.ehist.splice(0, C.ehist.length - 300);
   }
+  // 확정할 때 안 굴린 연수입·재산은 확정한 뒤에도 한 번 굴릴 수 있음(2026-12-23: 먼저 확정하면 영영 못 굴리던 것)
+  const incOpen = () => !!C.locked && !viewMode && C.mode !== "all" && C.ab.INC.v == null;
   async function rollOne(key) {
-    if (C.locked || (swapOn() && key !== "INC")) return; // 연수입·재산은 교환 대상이 아니라 굴려도 됨
+    const late = key === "INC" && incOpen(), good = late && C.locked.sig === lockSig(C);
+    if ((C.locked && !late) || (swapOn() && key !== "INC")) return; // 연수입·재산은 교환 대상이 아니라 굴려도 됨
     busy = true; lockUi();
     const f = await roll(key);
     if (f) pushEhist(key, { [key]: f.slice() }, Date.now());
+    if (f && good) C.locked.sig = lockSig(C); // 확정 서명에 연수입도 들어감. 앞 서명이 맞을 때만
+    if (f && late) buildAbil(); // 굴리는 단추를 없앰
     busy = false;
     saveSoon();
     refresh();
@@ -3751,7 +3768,7 @@ window.CocLive = (() => {
     const left = lockLeft(C);
     const body = "능력치를 지금 값으로 고정해요. 확정하면 다시 굴리거나 고칠 수 없고, 되돌릴 수도 없어요." +
       (C.mode === "all" ? " (" + rollCountText(C) + ")" : "") +
-      (left ? " ⚠ 아직 안 한 것: " + left + " — 확정 뒤엔 할 수 없어요." : "") +
+      (left ? " 연수입·재산은 확정한 뒤에 굴려도 돼요." : "") +
       (C.mode === "each" && AB_DEF.some(r => C.ab[r.key].v != null && !C.ab[r.key].dice) ? " 성장 칸도 잠기니, 옮겨 온 캐릭터면 지난 성장을 먼저 적어 주세요." : "") +
       " 굴림 기록은 키퍼가 볼 수 있게 남아요.";
     const cid = C.id;
@@ -5063,6 +5080,7 @@ window.CocLive = (() => {
       const st = JSON.stringify(there);
       if (mine && (!base || st === base.st)) return;
       const their = secFill(normalize(there), mine), now = C && C === mine;
+      if (LIVE) LIVE.secHold(their);
       if (mine && bookStr(mine) !== base.mem) {
         const c = bookJoin(base.st, mine, their);
         if (!c) return;
@@ -5115,6 +5133,7 @@ window.CocLive = (() => {
   function bookHold(on) { if (on !== bookHeld) { bookHeld = on; window[on ? "addEventListener" : "removeEventListener"]("beforeunload", bookLeave); } }
   function bookStore() {
     if (liveSync || bookOff) return;
+    if (LIVE && C) LIVE.secHold(C); // 이 창에서 쓴 글을 옆 창이 먼저 올릴 수도 있음
     if (bookQuiet) { if (C && bookBase[C.id]) bookBase[C.id].mem = bookStr(C); setTimeout(dockPaint, 0); return; }
     const raw = localStorage.getItem(STORE), r = raw && raw !== bookRaw ? bookMerge(raw) : null;
     const strs = new Map(book.order.filter(id => book.chars[id] && !bookIsBlank(id)).map(id => [id, bookStr(book.chars[id])]));
@@ -5755,7 +5774,8 @@ window.CocLive = (() => {
   function kpCard(e, c) {
     const x = liveShareData(c), bad = ksWhy(c), sec = String((c.notes || {}).secret || "").trim(), items = String((c.notes || {}).items || "").trim(), own = boardCanOpen(e);
     const cells = swapRows(), typed = cells.filter(r => c.ab[r.key].v != null && !c.ab[r.key].dice).length, rolls = c.mode === "all" ? c.roll.count : c.ehist.length;
-    const sig = JSON.stringify([x, sec, items, c.mode, !!c.locked, bad, own, typed, rolls, scenIsLost(c)]), old = kpCards.get(e.key);
+    const late = liveED === "7" && c.locked && ageBand(c) && lockLeft(c) ? " · 나이 보정 남음" : ""; // 능력치가 더 바뀔 수 있음
+    const sig = JSON.stringify([x, sec, items, c.mode, !!c.locked, late, bad, own, typed, rolls, scenIsLost(c)]), old = kpCards.get(e.key);
     if (old && old.sig === sig) return old.node;
     const now = () => boardChars().find(y => y.e.key === e.key) || { e, c }; // 카드에 안 나오는 칸(굴림 기록 등)만 바뀌면 카드를 다시 안 그리니, 누를 때 지금 시트로
     const show = n => (n == null ? "–" : String(n)), hobby = liveED === "6" ? "취미" : "관심";
@@ -5769,7 +5789,7 @@ window.CocLive = (() => {
     nm.append(name);
     if (x.player) nm.append(kpEl("span", "pl", x.player));
     const tags = kpEl("div", "kp-tags");
-    tags.append(kpEl("span", "mbadge " + c.mode, c.mode === "all" ? "일괄" : "개별"), kpEl("span", c.locked ? "on" : "", c.locked ? "✔ 확정" : "미확정"));
+    tags.append(kpEl("span", "mbadge " + c.mode, c.mode === "all" ? "일괄" : "개별"), kpEl("span", c.locked ? "on" : "", c.locked ? "✔ 확정" + late : "미확정"));
     if (rolls) tags.append(kpEl("span", "", "굴림 " + rolls + (c.mode === "all" ? "회" : "번")));
     if (typed) tags.append(kpEl("span", "", "직접 입력" + (typed < cells.length ? " " + typed + "칸" : "")));
     if (bad) tags.append(kpEl("span", "bad", "⚠ 검증 실패 — " + bad));
@@ -8359,13 +8379,28 @@ window.CocLive = (() => {
   function liveStopGrow(id) { if (liveGrowWatch[id]) { liveGrowWatch[id].off(); delete liveGrowWatch[id]; } }
   // 키퍼가 「세션 전체 확정」을 누름(2026-12-21 사용자 요청) — 확정 단추와 같은 확정(확인 창 없이). 덜 정한 시트는 확정 안 하고 안내만
   // (시트가 닫혀 있었으면 다음에 열 때 확정됨 — 요청이 서버 g/<세션>/<캐릭터>에 남아 있음)
-  // 나이 보정·교육 향상 판정(7판)·연수입(6판)이 남은 시트를 말없이 확정해서 영영 못 하게 되던 것도 막음(2026-12-22) — lockLeft는 확정 단추가 쓰는 것
+  // 나이 보정·교육 향상 판정(7판)·연수입(6판)이 남은 시트는 확정하지 않고 본인에게 알림(2026-12-22) — lockLeft는 확정 단추가 쓰는 것
   function liveLockWhy() { // C = 그 시트. 확정 못 하는 까닭, "" = 할 수 있음
     const need = typeof LUK_DEF !== "undefined" ? ROLL_ROWS : AB_DEF; // 7판은 행운까지
     const missing = need.filter(r => C.ab[r.key].v == null).map(r => DEF[r.key].name);
     const left = missing.length ? "능력치 " + missing.join("·") : lockLeft(C);
     if (left) return "아직 안 한 것이 있어요(" + left + "). 마저 하고 시트의 「확정」을 직접 눌러 주세요.";
     return !busy && !rolling.size && !verify(C).ok ? "검증에 실패한 시트라 확정할 수 없어요 — 키퍼에게 알려 주세요." : "";
+  }
+  // 확정한 뒤에도 할 수 있는 것(7판 나이 보정·6판 연수입)을 고칠 때(2026-12-23): 앞 서명이 맞을 때만 다시 서명하고(손댄 시트가 멀쩡해 보이지 않게),
+  // 「변경 저장」의 비교 기준도 같이 옮김(나이 보정으로 바뀐 행운·모국어가 시나리오에서 바뀐 것으로 적히지 않게)
+  function lockKeep(fn) {
+    if (!C.locked) return fn();
+    const good = C.locked.sig === lockSig(C), a = C.snap ? snapOf() : null;
+    fn();
+    if (good) C.locked.sig = lockSig(C);
+    if (!a) return;
+    const b = snapOf(), s = C.snap;
+    if (a.luk !== b.luk && s.luk === a.luk) s.luk = b.luk;
+    Object.keys(s.sk || {}).forEach(k => {
+      const x = s.sk[k], m = a.sk[k], n = b.sk[k];
+      if (x && x.total != null && m && n && m.total != null && n.total != null) x.total += n.total - m.total;
+    });
   }
   // at = 키퍼가 누른 때(없으면 지금): 같은 구글 계정의 두 기기가 따로 확정해도 내용이 똑같게
   function lockDo(at) {
@@ -9774,9 +9809,9 @@ window.CocLive = (() => {
   function liveDirty(id) {
     const c = book.chars[id], b = LIVE.baseOf(id), u = c ? Number(c.updatedAt) || 0 : 0;
     if (!c) return false;
-    if (!b) return Math.floor(u) !== Math.floor(LIVE.syncedU(id));
+    if (!b) return !LIVE.uSame(id, u);
     if (LIVE.imgMark(c.prof && c.prof.img) !== b.ih) return true;
-    return b.c ? livePullCanon(c) !== livePullCanon(b.c) : Math.floor(u) !== Math.floor(b.u);
+    return b.c ? livePullCanon(c) !== livePullCanon(b.c) : !LIVE.uSame(id, u);
   }
   // ---- 시트를 지울 때 묻기: 창이 떠 있는 동안 방금 고친 것까지 계정·키퍼 보드에 올려 둠. true = 지워도 됨 ----
   // 「계정 백업은 남아요」라고 하는데 지우기 직전 몇 초에 적은 칸은 빠져 있었음(2026-12-22)

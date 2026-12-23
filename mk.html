@@ -356,11 +356,17 @@ window.CocLive = (() => {
   // 플레이어 시트 올리기: 바뀐 게 없으면 안 보냄, 이미지는 바뀔 때만.
   // u = 시트의 마지막 수정 시각(updatedAt). 서버에 더 새 u가 있으면(같은 브라우저의 다른 탭에서 고침) 안 덮어씀 — 규칙도 더 옛 u는 거절
   // last = 서버에 올라간 것(확인됨), sending = 보내는 중인 것(같은 내용이면 그 결과를 같이 씀), picSent = 서버에 올라간 그림
-  const last = new Map(), known = new Map(), sending = new Map(), picSent = new Map(), secSeen = new Set(), secMust = new Map(), secOwn = new Set(); // secSeen = 서버에 남은 내 은닉 메모가 없는 걸 확인한 자리, secMust = 덮기 전에 확인할 자리(값 = 확인하는 중인 약속), secOwn = 계정 사본과 이미 맞춘 자리
+  const last = new Map(), known = new Map(), sending = new Map(), picSent = new Map(), secSeen = new Set(), secMust = new Map(), secOwn = new Set(), secHad = new Map(); // secSeen = 서버에 남은 내 은닉 메모가 없는 걸 확인한 자리, secMust = 덮기 전에 확인할 자리(값 = 확인하는 중인 약속), secOwn = 계정 사본과 이미 맞춘 자리, secHad = 그 자리에 이 창 시트가 한 번이라도 갖고 있던 글들
   // 이 시트가 모르던 세션 메모 자리(올릴 때 자리가 없거나, 칸에 처음 쓰기 시작함)
   const secNew = (t, cid) => { const key = t + "/" + cid; if (!secSeen.has(key) && !secOwn.has(key) && !secMust.has(key)) secMust.set(key, null); };
   // 구글 계정 사본(c)과 맞춤: 거기 있던 세션 메모는 이제 아는 것 — 두 기기에서 같이 쓰고 「이 기기 것」을 골랐는데, 세션에 남아 있던 다른 기기 글이 앞에 도로 붙던 것(2026-12-23)
   const secKnow = (cid, c) => Object.keys((c && c.secrets) || {}).forEach(t => { secOwn.add(t + "/" + cid); secMust.delete(t + "/" + cid); });
+  // 이 창 시트에 있던 글(옆 창에서 고쳐서 넘어온 것도)을 적어 둠: 서버에 그 글이 있으면 「모르던 메모」가 아님 — 옆 창이 올린 메모를 이 창에서 지우면 잠시 뒤 도로 돌아왔음(2026-12-23). 앞의 글을 품은 새 글이면 그것만 남김
+  const secFlat = v => String(v || "").replace(/\r\n?/g, "\n").trim();
+  const secHold = c => Object.keys((c && c.secrets) || {}).forEach(t => {
+    const key = t + "/" + c.id, s = secFlat(secText(c.secrets[t])), had = secHad.get(key) || [];
+    if (s && !had.some(x => x.includes(s))) secHad.set(key, had.filter(x => !s.includes(x)).concat(s).slice(-30));
+  });
   const strip = (k, v) => (k === "_row" ? undefined : v);
   const plainOf = c => Object.assign({}, c, { prof: Object.assign({}, c.prof, { img: "" }) });
   // ---- 은닉 메모(키퍼만 봄, 2026-12-22 사용자 요청) ----
@@ -446,11 +452,12 @@ window.CocLive = (() => {
     const me = { d, img }, end = () => { if (sending.get(key) === me) sending.delete(key); };
     sending.set(key, me);
     if (!(t in (c.secrets || {}))) secNew(t, c.id);
-    me.p = pushOne(t, c.id, key, d, img, u, again, secText((c.secrets || {})[t]));
+    secHold(c);
+    me.p = pushOne(t, c.id, key, d, img, u, again);
     me.p.then(end, end);
     return me.p;
   }
-  async function pushOne(t, cid, key, d, img, u, again, mine) {
+  async function pushOne(t, cid, key, d, img, u, again) {
     if (d.length > 200000) throw new Error("TOO_LONG");
     if (img.length > 400000) throw new Error("IMG_TOO_BIG");
     try {
@@ -472,10 +479,10 @@ window.CocLive = (() => {
         try { x = await p; } catch (e) { again(); throw e; }
         if (x.u > u) { again(); known.set(key, Math.max(known.get(key) || 0, x.u)); return x.u >= KICK_U ? "kicked" : "stale"; }
         try { o = JSON.parse(x.d); } catch (e) {}
-        const s = o && o.c && typeof o.c === "object" ? secOut(o, t) : "", flat = v => v.replace(/\r\n?/g, "\n").trim();
+        const s = o && o.c && typeof o.c === "object" ? secOut(o, t) : "";
         secMust.delete(key);
         secSeen.add(key);
-        if (s.trim() && !secOwn.has(key) && !flat(mine).includes(flat(s))) return { sec: s };
+        if (s.trim() && !secOwn.has(key) && !(secHad.get(key) || []).some(x => x.includes(secFlat(s)))) return { sec: s };
       }
       if (first && su && su === u && !again) { last.set(key, { d, img }); picSent.set(key, img); return false; } // 이미 올라가 있음(페이지를 열 때마다 그림까지 다시 올리던 것)
       const upd = { d, u, at: D.serverTimestamp() }, pic = picSent.get(key) !== img;
@@ -935,6 +942,7 @@ window.CocLive = (() => {
     if (was && was.c && was.u !== at) bkPrev.set(cid, (bkPrev.get(cid) || []).concat(was).slice(-6));
     const x = syncRead();
     x[k] = Number(at) || 0;
+    if (c) x[k + "="] = Number(c.updatedAt) || 0; else delete x[k + "="]; // 그때 시트의 수정 시각(uSame)
     x[k + "@"] = ltSig(ltClean(o && o.lt)); // 그때 세션 연결. 기준본을 못 남겼을 때(저장 공간 부족) 연결만 바뀐 걸 알아보게 — 전엔 「연동 멈추기」가 다른 기기에 안 전해졌음(2026-12-23)
     syncWrite(x);
     bk.delete(cid);
@@ -945,13 +953,16 @@ window.CocLive = (() => {
     // 자리가 모자라면 기준본은 안 남김(합치기 대신 어느 쪽을 쓸지 묻게 됨)
     try { localStorage.setItem(baseKey(cid), s); } catch (e) { try { localStorage.removeItem(baseKey(cid)); } catch (e2) {} }
   }
+  // 기준본이 없을 때(저장 공간 부족·아주 긴 시트) 맞춘 뒤로 안 고쳤는지. 고치면 수정 시각이 늘 달라지니, 맞춘 때의 수정 시각이나 계정 버전과 똑같을 때만 그대로인 것.
+  // 전엔 소수점을 떼고 견줘서, 시계가 앞선 기기가 올린 버전 바로 뒤에 고치면 번호가 겹쳐 「안 고침」이 되고 그 내용이 말없이 사라졌음(2026-12-23)
+  const uSame = (cid, u) => { const k = syncKey(cid), x = k ? syncRead() : {}, s = Number(x[k]) || 0, v = x[k + "="]; return !!s && (v === undefined ? Math.floor(u) === Math.floor(s) : u === s || u === v); };
   // 이 기기에서 시트를 지웠거나 계정 백업을 지움: 맞춘 기록을 잊음(예전 파일로 되살렸을 때 계정 것으로 말없이 바뀌거나 「백업됨」으로 보이지 않게)
   function forgetSync(cid) {
-    [secSeen, secOwn, secMust].forEach(m => [...m.keys()].forEach(x => { if (x.endsWith("/" + cid)) m.delete(x); })); // 되살리면 세션에 남은 은닉 메모도 다시 확인
+    [secSeen, secOwn, secMust, secHad].forEach(m => [...m.keys()].forEach(x => { if (x.endsWith("/" + cid)) m.delete(x); })); // 되살리면 세션에 남은 은닉 메모도 다시 확인
     const k = syncKey(cid);
     if (!k) return;
     const x = syncRead();
-    if (k in x || (k + "~") in x) { delete x[k]; delete x[k + "~"]; delete x[k + "@"]; syncWrite(x); }
+    if (k in x || (k + "~") in x) { delete x[k]; delete x[k + "~"]; delete x[k + "@"]; delete x[k + "="]; syncWrite(x); }
     bk.delete(cid);
     try { localStorage.removeItem(baseKey(cid)); } catch (e) {}
   }
@@ -973,7 +984,7 @@ window.CocLive = (() => {
     const sig = s + "|" + n.ih + "|" + ltSig(n.lt) + "|" + n.d;
     if (bk.get(cid) === sig) return true;
     const b = baseOf(cid), l = ltSig(n.lt), l0 = b ? b.lt : syncRead()[syncKey(cid) + "@"];
-    const ok = (b ? l0 === l : l0 === undefined || l0 === l) && (b && b.c ? b.ih === n.ih && canonOf(app, b.c) === canonOf(app, n.plain) : Math.floor(n.u) === Math.floor(s) && (!b || b.ih === n.ih));
+    const ok = (b ? l0 === l : l0 === undefined || l0 === l) && (b && b.c ? b.ih === n.ih && canonOf(app, b.c) === canonOf(app, n.plain) : uSame(cid, n.u) && (!b || b.ih === n.ih));
     if (ok) bk.set(cid, sig);
     return ok;
   }
@@ -984,7 +995,7 @@ window.CocLive = (() => {
     const s = syncedU(c.id), b = baseOf(c.id);
     if (!s) return false;
     const n = bkNow(app, c, null);
-    return b && b.c ? b.ih === n.ih && canonOf(app, b.c) === canonOf(app, n.plain) : Math.floor(n.u) === Math.floor(s) && (!b || b.ih === n.ih);
+    return b && b.c ? b.ih === n.ih && canonOf(app, b.c) === canonOf(app, n.plain) : uSame(c.id, n.u) && (!b || b.ih === n.ih);
   }
   // 서버까지 한 번 갔다 옴: 지켜보는 자리는 SDK가 기억한 값을 바로 줘서(폰을 다시 켠 직후엔 몇 시간 전 값) 옛 버전으로 통과해 최신 백업을 덮었음.
   // 이걸 기다린 뒤 읽으면 지금 값임. 오프라인이면 이어질 때까지 여기서 기다림
@@ -1283,7 +1294,7 @@ window.CocLive = (() => {
   document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
-  return { held, secNew, secKnow, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, uploaded, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>

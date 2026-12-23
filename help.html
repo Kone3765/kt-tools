@@ -76,7 +76,7 @@ footer span { color: var(--muted); font-size: 14px; }
     { id: "dice", t: "능력치 굴리기", s: [
       ["개별 = 하나씩, 일괄 = 한꺼번에만. 키퍼가 말한 쪽을 골라요.", "tabs"],
       ["「한꺼번에 굴리기」를 눌러요.", "roll", "개별이면 능력치마다 하나씩 굴려도 되고, 숫자를 직접 적어도 돼요."],
-      ["마음에 들면 「확정」.", "lock", "확정한 뒤엔 못 바꿔요."]
+      ["마음에 들면 「확정」.", "lock", { 6: "확정한 뒤엔 못 바꿔요.", 7: "확정한 뒤엔 못 바꿔요. 나이 보정은 그 뒤에 해도 돼요." }]
     ] },
     { id: "hist", t: "굴림 기록에서 찾기", s: [
       ["지난 결과는 여기 다 남아요. 눌러서 펼쳐요.", "hist1"],
@@ -182,7 +182,7 @@ footer span { color: var(--muted); font-size: 14px; }
       const ol = el("ol");
       p.s.forEach(([text, name, more], i) => {
         const li = el("li"), q = el("p"), s = el("span", { textContent: text });
-        if (more) s.append(el("small", { textContent: more }));
+        if (more) s.append(el("small", { textContent: typeof more === "string" ? more : more[ed] })); // 판마다 다른 글은 { 6: …, 7: … }
         q.append(el("b", { textContent: String(i + 1) }), s);
         li.append(q);
         if (name) li.append(pic(name));
