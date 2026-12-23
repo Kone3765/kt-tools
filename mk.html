@@ -441,6 +441,20 @@ window.CocLive = (() => {
   // kp = 이 세션 키퍼가 올리는 시트(KPC) → 키퍼 보드가 플레이어 보드에 배경·메모를 안 채우게 표시
   // again = 서버에 같은 때의 것이 있어도 다시 올림(표시가 생기기 전에 올린 KPC)
   // 결과: true(올림) / false(이미 같은 내용이 올라가 있음) / "stale"(서버 것이 더 새로움) / "kicked"(키퍼가 내보냄) / { sec }(이 시트가 모르는 내 은닉 메모가 서버에 있음 — 아무것도 안 씀). 잠긴 세션이면 TABLE_CLOSED를 던짐
+  const flying = new Map(); // 보드로 보내는 중인 것(세션/캐릭터 → 약속들)
+  function fly(key, p) {
+    const s = flying.get(key) || new Set(), end = () => { s.delete(p); };
+    flying.set(key, s);
+    s.add(p);
+    p.then(end, end);
+    return p;
+  }
+  // 내 자리의 서버 값 u. 보내던 것이 다 끝난 뒤에 읽음: 그 전엔 SDK가 내가 보내는 값(곧 거절될 것도)을 서버 값처럼 돌려줘서, 끊긴 채 고치고 그 사이 내보내진 뒤 다시 참가하면
+  // 「내보냄」이 안 보여 참가를 마친 걸로 쳤다가 몇 초 뒤 도로 끊겼음(2026-12-23)
+  async function slotU(D, ref, key) {
+    for (let n = 0; n < 20 && (flying.get(key) || new Set()).size; n++) await Promise.all([...flying.get(key)].map(p => p.catch(() => {})));
+    return Number((await D.get(D.child(ref, "u"))).val()) || 0;
+  }
   function pushChar(t, app, c, kp, again) {
     if (!T_RE.test(t) || !c || !c.id) return Promise.resolve(false);
     // 글·그림·시각을 같은 순간에 잡음(기다리는 사이 고치면 옛 글에 새 시각이 붙던 것)
@@ -465,7 +479,7 @@ window.CocLive = (() => {
       await lk.p;
       if (lk.v) throw new Error("TABLE_CLOSED");
       const ref = D.ref(db, "c/" + t + "/" + uid + "/" + cid), first = !(known.get(key) < KICK_U); // 「내보내짐」은 기억만 믿지 않고 다시 봄(그새 다른 창·기기에서 다시 참가했을 수 있음, 2026-12-22)
-      if (first) known.set(key, Number((await D.get(D.child(ref, "u"))).val()) || 0);
+      if (first) known.set(key, await slotU(D, ref, key));
       const su = known.get(key) || 0;
       if (su >= KICK_U) return "kicked";
       if (su > u) return "stale";
@@ -488,10 +502,10 @@ window.CocLive = (() => {
       const upd = { d, u, at: D.serverTimestamp() }, pic = picSent.get(key) !== img;
       // 보내는 중인 그림은 다음 전송에 또 안 넣음(끊긴 동안·느린 회선에서 고칠 때마다 그림까지 보내던 것, 2026-12-22)
       if (pic) { upd.img = img; picSent.set(key, img); }
-      try { await D.update(ref, upd); } catch (e) { if (pic && picSent.get(key) === img) picSent.delete(key); throw e; }
+      try { await fly(key, D.update(ref, upd)); } catch (e) { if (pic && picSent.get(key) === img) picSent.delete(key); throw e; }
       known.set(key, Math.max(known.get(key) || 0, u));
       last.set(key, { d, img });
-      if (!pic && !picSent.has(key)) { await D.update(ref, { img }); if (!picSent.has(key)) picSent.set(key, img); } // 그림을 맡았던 앞 전송이 거절됨
+      if (!pic && !picSent.has(key)) { await fly(key, D.update(ref, { img })); if (!picSent.has(key)) picSent.set(key, img); } // 그림을 맡았던 앞 전송이 거절됨
       return true;
     } catch (e) {
       if (denied(e)) {
@@ -500,7 +514,7 @@ window.CocLive = (() => {
         try {
           const { D, db, uid } = await init();
           shut = (await D.get(D.ref(db, "x/" + t))).val() === true;
-          su = Number((await D.get(D.ref(db, "c/" + t + "/" + uid + "/" + cid + "/u"))).val()) || 0;
+          su = await slotU(D, D.ref(db, "c/" + t + "/" + uid + "/" + cid), key);
         } catch (e2) {}
         if (shut) throw new Error("TABLE_CLOSED");
         if (su) known.set(key, su);
@@ -581,7 +595,7 @@ window.CocLive = (() => {
   async function clearKick(t, cid, since) {
     const { D, db, uid } = await init();
     const ref = D.ref(db, "c/" + t + "/" + uid + "/" + cid), key = t + "/" + cid;
-    const su = Number((await D.get(D.child(ref, "u"))).val()) || 0;
+    const su = await slotU(D, ref, key);
     if (su >= KICK_U) {
       if (since > 1) {
         // 이 기기 시계와 서버 시계의 차이(SDK가 이어질 때 잰 것). 못 알아내면 전처럼 들여보냄

@@ -1205,6 +1205,20 @@ window.CocLive = (() => {
   // kp = 이 세션 키퍼가 올리는 시트(KPC) → 키퍼 보드가 플레이어 보드에 배경·메모를 안 채우게 표시
   // again = 서버에 같은 때의 것이 있어도 다시 올림(표시가 생기기 전에 올린 KPC)
   // 결과: true(올림) / false(이미 같은 내용이 올라가 있음) / "stale"(서버 것이 더 새로움) / "kicked"(키퍼가 내보냄) / { sec }(이 시트가 모르는 내 은닉 메모가 서버에 있음 — 아무것도 안 씀). 잠긴 세션이면 TABLE_CLOSED를 던짐
+  const flying = new Map(); // 보드로 보내는 중인 것(세션/캐릭터 → 약속들)
+  function fly(key, p) {
+    const s = flying.get(key) || new Set(), end = () => { s.delete(p); };
+    flying.set(key, s);
+    s.add(p);
+    p.then(end, end);
+    return p;
+  }
+  // 내 자리의 서버 값 u. 보내던 것이 다 끝난 뒤에 읽음: 그 전엔 SDK가 내가 보내는 값(곧 거절될 것도)을 서버 값처럼 돌려줘서, 끊긴 채 고치고 그 사이 내보내진 뒤 다시 참가하면
+  // 「내보냄」이 안 보여 참가를 마친 걸로 쳤다가 몇 초 뒤 도로 끊겼음(2026-12-23)
+  async function slotU(D, ref, key) {
+    for (let n = 0; n < 20 && (flying.get(key) || new Set()).size; n++) await Promise.all([...flying.get(key)].map(p => p.catch(() => {})));
+    return Number((await D.get(D.child(ref, "u"))).val()) || 0;
+  }
   function pushChar(t, app, c, kp, again) {
     if (!T_RE.test(t) || !c || !c.id) return Promise.resolve(false);
     // 글·그림·시각을 같은 순간에 잡음(기다리는 사이 고치면 옛 글에 새 시각이 붙던 것)
@@ -1229,7 +1243,7 @@ window.CocLive = (() => {
       await lk.p;
       if (lk.v) throw new Error("TABLE_CLOSED");
       const ref = D.ref(db, "c/" + t + "/" + uid + "/" + cid), first = !(known.get(key) < KICK_U); // 「내보내짐」은 기억만 믿지 않고 다시 봄(그새 다른 창·기기에서 다시 참가했을 수 있음, 2026-12-22)
-      if (first) known.set(key, Number((await D.get(D.child(ref, "u"))).val()) || 0);
+      if (first) known.set(key, await slotU(D, ref, key));
       const su = known.get(key) || 0;
       if (su >= KICK_U) return "kicked";
       if (su > u) return "stale";
@@ -1252,10 +1266,10 @@ window.CocLive = (() => {
       const upd = { d, u, at: D.serverTimestamp() }, pic = picSent.get(key) !== img;
       // 보내는 중인 그림은 다음 전송에 또 안 넣음(끊긴 동안·느린 회선에서 고칠 때마다 그림까지 보내던 것, 2026-12-22)
       if (pic) { upd.img = img; picSent.set(key, img); }
-      try { await D.update(ref, upd); } catch (e) { if (pic && picSent.get(key) === img) picSent.delete(key); throw e; }
+      try { await fly(key, D.update(ref, upd)); } catch (e) { if (pic && picSent.get(key) === img) picSent.delete(key); throw e; }
       known.set(key, Math.max(known.get(key) || 0, u));
       last.set(key, { d, img });
-      if (!pic && !picSent.has(key)) { await D.update(ref, { img }); if (!picSent.has(key)) picSent.set(key, img); } // 그림을 맡았던 앞 전송이 거절됨
+      if (!pic && !picSent.has(key)) { await fly(key, D.update(ref, { img })); if (!picSent.has(key)) picSent.set(key, img); } // 그림을 맡았던 앞 전송이 거절됨
       return true;
     } catch (e) {
       if (denied(e)) {
@@ -1264,7 +1278,7 @@ window.CocLive = (() => {
         try {
           const { D, db, uid } = await init();
           shut = (await D.get(D.ref(db, "x/" + t))).val() === true;
-          su = Number((await D.get(D.ref(db, "c/" + t + "/" + uid + "/" + cid + "/u"))).val()) || 0;
+          su = await slotU(D, D.ref(db, "c/" + t + "/" + uid + "/" + cid), key);
         } catch (e2) {}
         if (shut) throw new Error("TABLE_CLOSED");
         if (su) known.set(key, su);
@@ -1345,7 +1359,7 @@ window.CocLive = (() => {
   async function clearKick(t, cid, since) {
     const { D, db, uid } = await init();
     const ref = D.ref(db, "c/" + t + "/" + uid + "/" + cid), key = t + "/" + cid;
-    const su = Number((await D.get(D.child(ref, "u"))).val()) || 0;
+    const su = await slotU(D, ref, key);
     if (su >= KICK_U) {
       if (since > 1) {
         // 이 기기 시계와 서버 시계의 차이(SDK가 이어질 때 잰 것). 못 알아내면 전처럼 들여보냄
@@ -5877,6 +5891,12 @@ window.CocLive = (() => {
       localStorage.setItem(STORE, out);
     }
   }
+  var bookNeed = 1; // 마지막으로 저장하지 못했을 때 모자랐던 자리(글자 수)
+  // 그만큼 자리가 났는지: 잠깐 써 보고 지움
+  function bookRoom() {
+    const k = STORE + ":room";
+    try { localStorage.setItem(k, "x".repeat(bookNeed)); return true; } catch (e) { return false; } finally { try { localStorage.removeItem(k); } catch (e) {} }
+  }
   // 이 브라우저에 저장하지 못했고 계정에도 아직 없는 내용이 있으면, 창을 닫거나 다른 곳으로 갈 때 브라우저가 한 번 물어봄 — 인터넷까지 끊겨 있으면 말없이 사라졌음(2026-12-23).
   // 저장에 실패한 동안에만 걸어 둠
   var bookHeld = false;
@@ -5895,7 +5915,7 @@ window.CocLive = (() => {
     const strs = new Map(book.order.filter(id => book.chars[id] && !bookIsBlank(id)).map(id => [id, bookStr(book.chars[id])]));
     const out = '{"order":' + JSON.stringify([...strs.keys()]) + ',"chars":{' + [...strs].map(([id, s]) => JSON.stringify(id) + ":" + s).join(",") + '},"current":' + JSON.stringify(book.current || null) + "}";
     setTimeout(dockPaint, 0); // 💾 상태(저장 실패면 저장 함수가 표시를 남긴 뒤 그림)
-    if (out !== raw) try { bookPut(out); } catch (e) { bookHold(true); throw e; }
+    if (out !== raw) try { bookPut(out); } catch (e) { bookNeed = Math.max(1, out.length - (raw || "").length); bookHold(true); throw e; }
     bookHold(false);
     bookRaw = out;
     bookSavedAt = Date.now();
@@ -6234,7 +6254,7 @@ window.CocLive = (() => {
     if (liveRejoin[id] === "~") return; // 묘비를 지우는 중
     if (liveReOn(id, v.t)) { // 이 세션에서 직접 다시 참가함 → 묘비를 지우고 다시 올림
       liveRejoin[id] = "~";
-      LIVE.clearKick(v.t, id, (readLiveMap()[id] || {}).re).then(() => { liveReEnd(id, v.t, true, true); liveKickedSet(id, null); livePushAll(); }, e => {
+      LIVE.clearKick(v.t, id, (readLiveMap()[id] || {}).re).then(() => { liveReEnd(id, v.t, true, true); liveKickedSet(id, null); if (liveSent[id]) liveSent[id].in = false; livePushAll(); }, e => { // in: 시트가 올라가면 「내보냄」 표시(kx)도 떼게
         const shut = /TABLE_CLOSED/.test(String(e && e.message));
         if (/KICKED_LATER/.test(String(e && e.message))) { liveReEnd(id, v.t); liveGotKicked(id, v); return; }
         if (!shut && !/permission/i.test(String((e && (e.code || e.message)) || e))) { liveRejoin[id] = v.t; liveRetrySoon(e); return; } // 인터넷이 잠깐 끊긴 것: 「다시 참가함」을 그대로 두고 이어지면 다시
@@ -10664,6 +10684,17 @@ window.CocLive = (() => {
     }
     window.scrollTo(0, y);
   }
+  // 저장 자리가 모자라 못 받은 시트: 자리가 나는 대로 저절로 다시 받음 — 전엔 자리가 나도 창을 다시 열 때까지 옛 내용이 보였음(2026-12-23)
+  var livePullFull = new Set(), livePullFullT = null;
+  function livePullFullSoon() {
+    clearTimeout(livePullFullT);
+    livePullFullT = setTimeout(() => {
+      if (!bookRoom()) { livePullFullSoon(); return; }
+      const ids = [...livePullFull];
+      livePullFull.clear();
+      ids.forEach(id => { if (book.chars[id]) livePullOne(livePullLast[id]).then(r => livePullSay(r, id)); });
+    }, 15000);
+  }
   // 받은(합친) 내용을 이 기기에 넣음. 저장이 된 뒤에만 「맞췄다」고 적음 — 먼저 적으면, 저장이 안 됐을 때 옛 내용이 최신인 줄 알고 계정을 덮음
   function livePullPut(c, x, ih, merged) {
     const cid = x.cid, old = book.chars[cid], ou = Number(old && old.updatedAt) || 0;
@@ -10674,6 +10705,8 @@ window.CocLive = (() => {
       book.chars[cid] = old;
       saveErrAt = Date.now();
       setStatus("다른 기기에서 고친 내용이 있는데 저장 공간이 부족해서 못 받았어요.", true);
+      livePullFull.add(cid);
+      livePullFullSoon();
       return false;
     }
     liveKeep(c);
@@ -10721,6 +10754,7 @@ window.CocLive = (() => {
     liveFirst[cid] = true;
     return r;
   }
+  const livePullLate = {};
   async function livePullDo(cid) {
     const x = livePullLast[cid], k0 = livePullKind(x);
     if (!k0) { await livePullSeed(x); return ""; }
@@ -10728,7 +10762,10 @@ window.CocLive = (() => {
     const { img, ih } = await livePullPic(x);
     // 그림을 기다리는 사이 더 새 사본이 왔거나 이 기기에서 고쳤을 수 있음 → 지금 것으로 다시 판단하고, 여기서부터는 기다리지 않음
     if (livePullLast[cid] !== x || !livePullOk() || !book.chars[cid]) return "";
-    if (liveHands(cid)) { setTimeout(() => livePullOne(livePullLast[cid]).then(r => livePullSay(r, cid)), 900); return ""; }
+    if (liveHands(cid)) { // 손대는 중 → 조금 뒤에 다시. 시트마다 한 줄만(새 사본이 올 때마다 줄이 늘어 창을 오래 띄워 두면 점점 무거워졌음, 2026-12-23)
+      if (!livePullLate[cid]) livePullLate[cid] = setTimeout(() => { delete livePullLate[cid]; livePullOne(livePullLast[cid]).then(r => livePullSay(r, cid)); }, 900);
+      return "";
+    }
     const k = livePullKind(x, ih);
     if (k === "same") { liveSyncSame(x, ih); return "same"; }
     if (k === "safe") return livePullPut(livePullTheirs(x, img), x, ih) ? "got" : "";
