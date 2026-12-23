@@ -887,7 +887,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
 //                    + lk 확정 요청, rc ★추천 고침, pt: 같은 세션 다른 사람들 JSON [[캐릭터, 플레이어], …] (「다녀온 시나리오」의 「함께한 사람」 — 세션을 지우거나 플레이어 보드를 꺼도 시트에 이름이 남게)
 //   so/<세션>         = true (키퍼가 플레이어 보드를 켬)
 //   s/<세션>/<uid>/<캐릭터 id> = { d: JSON(shareClean 모양: 이름·능력치·상태·기능 포인트·무기·시나리오 제목 — 굴림 기록·소지품은 없음), at }. 배경·메모는 길어서 <캐릭터 id>~1, ~2 … 칸에 나눠 담음(한 칸 12,000자 한도) (so가 true일 때만 그 세션에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
-//   u/<uid>/<캐릭터 id> = { d, u: 사본 버전(늘 커지기만 함), at, app, ih: 그림 표시, lt: 들어가 있는 세션 { t, title, at }, b: 어느 버전 위에 썼는지 }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
+//   u/<uid>/<캐릭터 id> = { d, u: 사본 버전(늘 커지기만 함), at, app, ih: 그림 표시, lt: 들어가 있는 세션 { t, title, at }, b: 어느 버전 위에 썼는지, w: 올릴 때마다 붙이는 표(누가 올린 것인지 알아보게) }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
 //   ut/<uid>        = 키퍼 세션 목록 JSON (구글 로그인한 키퍼 — 다른 기기에서도 보드 탭이 생기게)
 //   lg/<세션>/<로그 id> = { by: 올린 uid, nm: 올린 사람, at, name: 로그 이름, h: 로그 HTML 해시, n: 판정 수, tb: 고른 탭, r: JSON [[말한 사람, 판정, 성공 1/0(2 = 보너스 주사위로 성공), 은닉 1/0], …] } — 은닉 다이스 줄은 안 올림
 //                    (세션 로그 공유 — 코코포리아 로그 출력은 구독자만 돼서 한 사람이 올리면 그 세션 모두가 성장 체크에 씀. 판정 줄만, 채팅 글은 없음.
@@ -1231,12 +1231,17 @@ window.CocLive = (() => {
   }
   // 이 세션에 (다시) 참가했으니 「내보냄」 표시를 뗌 — 다른 캐릭터로 들어온 경우도
   // 표시가 있고 남은 내 시트도 있을 때만: 무턱대고 지우면, 끊긴 사이 키퍼가 내보냈을 때 밀려 있던 「지우기」가 뒤늦게 올라가 새 표시까지 지웠음(2026-12-23)
+  // 그래도 지우기를 보내는 순간 끊기면 밀려 있다가 나중에 올라가므로, 남은 시트의 u를 같은 값으로 함께 씀: 그 사이 내보내졌으면 서버 규칙(u는 못 줄어듦)이 통째로 거절함
   async function clearMark(t) {
-    const { D, db, uid } = await init(), ref = D.ref(db, "kx/" + t + "/" + uid);
-    if ((await D.get(ref)).val() !== true) return;
-    let left = false;
-    (await D.get(D.ref(db, "c/" + t + "/" + uid))).forEach(ch => { if (!(Number((ch.val() || {}).u) >= KICK_U)) left = true; });
-    if (left) await D.remove(ref);
+    const { D, db, uid } = await init(), mark = "kx/" + t + "/" + uid, mine = "c/" + t + "/" + uid;
+    for (let n = 0; ; n++) {
+      if ((await D.get(D.ref(db, mark))).val() !== true) return;
+      let left = null;
+      (await D.get(D.ref(db, mine))).forEach(ch => { const u = Number((ch.val() || {}).u) || 0; if (u < KICK_U) left = [ch.key, u]; });
+      if (!left) return;
+      try { return await D.update(D.ref(db), { [mark]: null, [mine + "/" + left[0] + "/u"]: left[1] }); }
+      catch (e) { if (n || !denied(e)) throw e; } // 그 사이 내 다른 기기가 더 새로 올렸거나 내보내짐 → 한 번만 다시 봄
+    }
   }
   // 플레이어가 링크로 다시 참가: 내 자리에 묘비가 있으면 지움(내 자리는 내가 지울 수 있음)
   const forgetSent = (t, cid) => [known, last, picSent].forEach(m => m.delete(t + "/" + cid)); // 이 자리에 보낸 기억을 지움(다음엔 서버를 보고 보냄)
@@ -1561,7 +1566,7 @@ window.CocLive = (() => {
   // 여러 기기가 같은 시트를 고칠 때(2026-12-22 사용자 결정 「다른 칸을 고쳤으면 둘 다 살리고, 같은 칸을 다르게 고쳤을 때만 물어보기」):
   // 계정 사본의 u는 시각이 아니라 「버전」으로 봄(쓸 때마다 커짐). 이 브라우저가 마지막으로 맞춘 u(syncedU)와 계정 u가 다르면 그 사이 다른 기기가 올린 것
   // → 덮지 않고 "stale" → 시트 페이지가 받아서 칸별로 합침(기준본 = 마지막으로 맞춘 때의 내용). 전엔 시각이 늦은 쪽이 통째로 이겨서 먼저 고친 기기의 내용이 사라졌음
-  const bk = new Map(), bkRun = new Map(), bkDead = new Map(), bkSeen = new Map(), bkFly = new Map(), bkPrev = new Map(); // bkFly = 보내는 중인 버전(서버가 아직 안 받음), bkPrev = 앞서 맞췄던 기준본 몇 개(이 페이지)
+  const bk = new Map(), bkRun = new Map(), bkDead = new Map(), bkSeen = new Map(), bkFly = new Map(), bkPrev = new Map(); // bkFly = 보내는 중인 것의 표(서버가 아직 안 받음), bkPrev = 앞서 맞췄던 기준본 몇 개(이 페이지)
   const googleUser = () => { const u = authNow && authNow.auth.currentUser; return u && !u.isAnonymous ? u : null; };
   const ltClean = v => (v && T_RE.test(String(v.t || "")) ? { t: String(v.t), title: String(v.title || "").slice(0, 40), at: Number(v.at) || 0, ...(v.off ? { off: 1 } : {}) } : v && v.cut && Number(v.at) > 0 ? { t: "", at: Number(v.at), cut: 1, ...(T_RE.test(String(v.k || "")) ? { k: String(v.k) } : {}) } : null); // off = 「연동 멈추기」를 누른 연결(다른 기기도 멈추게), cut = 연결이 끊긴 때(k = 키퍼가 내보낸 세션)
   const ltSig = v => (v ? v.t + ":" + v.at + (v.off ? ":x" : "") : "");
@@ -1577,22 +1582,24 @@ window.CocLive = (() => {
   let savedOk = () => true;
   const savedWith = fn => { savedOk = fn; };
   const bkOwn = new Map(), bkUp = new Map(); // bkOwn = 이 페이지가 올린 버전들, bkUp = 마지막으로 올린 것 { u, sig, iv }
-  const ownU = (cid, u) => { const k = syncKey(cid); return !!k && ((bkOwn.get(cid) || []).includes(Number(u)) || ownList(syncRead(), k).includes(Number(u))); };
-  function ownAdd(cid, u) {
+  // 한 칸 = [번호, 표]. 표(w)는 올릴 때마다 새로 붙이는 아무 글자: 번호는 두 기기가 우연히 같을 수 있어서(못 올리고 닫은 번호가 다른 기기 것과 겹치면 그 내용을 덮었음, 2026-12-23). 예전 기록은 번호만 있음
+  const ownHas = (a, u, w) => a.some(v => (Array.isArray(v) ? v[0] === u && v[1] === w : !w && v === u));
+  const ownU = (cid, u, w) => { const k = syncKey(cid); return !!k && (ownHas(bkOwn.get(cid) || [], Number(u), w) || ownHas(ownList(syncRead(), k), Number(u), w)); };
+  function ownAdd(cid, u, w) {
     const k = syncKey(cid);
     if (!k) return;
-    bkOwn.set(cid, (bkOwn.get(cid) || []).concat(u).slice(-6));
+    bkOwn.set(cid, (bkOwn.get(cid) || []).concat([[u, w]]).slice(-6));
     if (!savedOk()) return;
     const x = syncRead();
-    x[k + "~"] = ownList(x, k).concat(u).slice(-6);
+    x[k + "~"] = ownList(x, k).concat([[u, w]]).slice(-6);
     syncWrite(x);
   }
-  // 서버가 거절한 번호는 내 것이 아님. 두 기기가 같은 순간에 우연히 같은 번호로 올리면(998분의 1) 거절당한 쪽이 상대 사본을 「내가 올린 것」으로 알고 덮었음(2026-12-23)
+  // 서버가 거절한 것은 내 것이 아님
   function ownDel(cid, u) {
-    const k = syncKey(cid), no = a => a.filter(v => v !== u);
+    const k = syncKey(cid), no = a => a.filter(v => (Array.isArray(v) ? v[0] : v) !== u);
     if (bkOwn.has(cid)) bkOwn.set(cid, no(bkOwn.get(cid)));
-    const x = k ? syncRead() : {}, a = ownList(x, k);
-    if (a.includes(u)) { x[k + "~"] = no(a); syncWrite(x); }
+    const x = k ? syncRead() : {}, a = ownList(x, k), b = no(a);
+    if (b.length !== a.length) { x[k + "~"] = b; syncWrite(x); }
   }
   // 기준본 { u, ih: 그때 이 기기의 그림 표시, iv: 계정 그림도 확인했는지, lt: 그때 세션 연결, c: 내용(그림 빼고, 너무 길면 없음) }
   const baseKey = cid => { const u = googleUser(); return u && cid ? BASE_KEY + u.uid + ":" + cid : ""; };
@@ -1716,14 +1723,14 @@ window.CocLive = (() => {
     if (moved()) return "stale";
     if (bkSame(app, cid, bkNow(app, c, j.link()))) return false;
     const { D, db } = authNow, path = "u/" + u.uid + "/" + cid, get = k => D.get(D.ref(db, path + "/" + k)).then(s => s.val());
-    let x = 0, ru = s0, rih = null;
+    let x = 0, ru = s0, rih = null, rw = "";
     if (quick) {
       const b = baseOf(cid);
       if (!s0 || bkSeen.get(cid) !== s0 || !b || !b.iv) return "stale";
       rih = b.ih;
     } else {
       await fresh();
-      [x, ru, rih] = await Promise.all([get("x"), get("u"), get("ih")]);
+      [x, ru, rih, rw] = await Promise.all([get("x"), get("u"), get("ih"), get("w")]);
       x = Number(x) || 0;
       ru = Number(ru) || 0;
       const me = googleUser();
@@ -1735,7 +1742,7 @@ window.CocLive = (() => {
     const lt = j.link();
     const n = bkNow(app, c, lt), dead = Math.max(x, bkDead.get(cid) || 0); // 여기부터 보내기까지는 기다리지 않음 → 내용·맞춘 버전이 같은 순간의 것(기다리는 사이 고친 것까지)
     if (dead) { bkDead.set(cid, dead); if (dead >= n.u) return "dead"; }
-    if (!x && ru > s0 && !ownU(cid, ru)) {
+    if (!x && ru > s0 && !ownU(cid, ru, rw || "")) {
       if (Math.floor(ru) !== Math.floor(n.u)) return "stale";
       // 처음 보는 사본인데 고친 시각이 같음: 내용까지 같을 때만 맞춘 걸로 봄
       const o = acctOpen(await get("d"));
@@ -1749,14 +1756,14 @@ window.CocLive = (() => {
     if (n.d.length > 200000) throw new Error("TOO_LONG");
     if (n.img.length > 400000) throw new Error("IMG_TOO_BIG");
     // 버전은 늘 커지게(시계가 느린 기기가 올려도 다른 기기가 「바뀜」을 알아봄). 두 기기가 같은 순간에 고쳐도 번호가 겹치지 않게 소수점 아래는 아무 숫자
-    const nu = Math.floor(Math.max(n.u, ru + 1, s0 + 1)) + (1 + Math.floor(Math.random() * 998)) / 1000, rec = { d: n.d, u: nu, at: D.serverTimestamp(), app, b: ru }, upd = {};
+    const nu = Math.floor(Math.max(n.u, ru + 1, s0 + 1)) + (1 + Math.floor(Math.random() * 998)) / 1000, w = rid(10), rec = { d: n.d, u: nu, at: D.serverTimestamp(), app, b: ru, w }, upd = {};
     if (n.lt) rec.lt = n.lt;
     // 그림은 표시가 계정과 다를 때만. 표시가 없던 때의 기록이면 이 기기에 그림이 있을 때만 올리고, 없다고 지우진 않음
     const old = ru > 0 && !x && rih == null;
     if (!old || n.img) { rec.ih = n.ih; if (old || x || !ru || rih !== n.ih) upd["ui/" + u.uid + "/" + cid] = n.img || null; }
     upd[path] = rec;
-    ownAdd(cid, nu);
-    bkFly.set(cid, nu);
+    ownAdd(cid, nu, w);
+    bkFly.set(cid, w);
     try { await D.update(D.ref(db), upd); bkFly.delete(cid); }
     catch (e) {
       bkFly.delete(cid);
@@ -1769,7 +1776,10 @@ window.CocLive = (() => {
     bkMine.set(cid, nu);
     bkUp.set(cid, { u: nu, sig, iv: !old || !!n.img });
     if (!j.get()) return true; // 보내는 사이 이 기기에서 지움: 맞춘 기록·기준 사본(은닉 메모 포함)을 다시 남기지 않음(2026-12-23)
-    if (nu >= (Number(c.updatedAt) || 0) + 1) c.updatedAt = nu;
+    // 보내는 사이 고쳤으면 방금 맞춘 번호를 붙이지 않고 그보다 뒤로: 기준본이 없으면(저장 공간 부족·아주 긴 시트) 번호가 같을 때 「안 고침」이 되어, 그 사이 한 확정이 다음에 열 때 말없이 풀렸음(2026-12-23)
+    const un = Number(c.updatedAt) || 0;
+    if (un !== n.u) c.updatedAt = Math.max(un, nu + 1);
+    else if (nu >= un + 1) c.updatedAt = nu;
     if (syncedU(cid) < nu) markSynced(cid, nu, n.plain, { ih: n.ih, iv: !old || !!n.img, lt: n.lt }); // 답을 기다리는 사이 다른 창이 더 새 버전까지 맞췄으면 그대로 둠
     return true;
   }
@@ -1777,7 +1787,7 @@ window.CocLive = (() => {
   function backupItem(cid, v, app) {
     const o = acctOpen(v.d);
     if (v.x || !o) return null;
-    return { cid, u: Number(v.u) || 0, at: Number(v.at) || 0, app: app || o.app || v.app || "", c: o.c, ih: typeof v.ih === "string" ? v.ih : undefined, lt: ltClean(v.lt), b: Number(v.b) || 0 };
+    return { cid, u: Number(v.u) || 0, at: Number(v.at) || 0, app: app || o.app || v.app || "", c: o.c, ih: typeof v.ih === "string" ? v.ih : undefined, lt: ltClean(v.lt), b: Number(v.b) || 0, w: String(v.w || "") };
   }
   // 백업 목록(이미지 빼고)
   async function listBackups() {
@@ -1800,7 +1810,7 @@ window.CocLive = (() => {
       off = D.onValue(D.ref(db, "u/" + u.uid + "/" + cid), snap => {
         const v = snap.val() || {}, x = backupItem(cid, v);
         bkSeen.set(cid, v.x ? 0 : Number(v.u) || 0);
-        if (v.u && bkFly.get(cid) === v.u) return; // SDK가 먼저 보여 준 내 것 — 서버가 받으면 backupChar가 맞췄다고 적고, 거절되면 진짜 값이 다시 옴
+        if (v.w && bkFly.get(cid) === v.w) return; // SDK가 먼저 보여 준 내 것 — 서버가 받으면 backupChar가 맞췄다고 적고, 거절되면 진짜 값이 다시 옴
         if (v.x) { if (!(bkDead.get(cid) >= v.x)) bkDead.set(cid, Number(v.x) || 0); forgetSync(cid); }
         cb(x && x.app === app ? x : null, v.x ? "dead" : "");
       }, () => { bkSeen.delete(cid); });
@@ -5306,7 +5316,7 @@ window.CocLive = (() => {
       if (!c) return;
       const s = liveSnap(c), top = liveTop[id] || 0, u = Number(c.updatedAt) || 0;
       // 기기 시계가 느리면 저장 함수가 넣은 「지금」이 받아 온 시각보다 앞일 수 있음 → 늘 앞 시각보다 뒤로(방금 고친 게 옛것으로 보여 되돌아가던 것)
-      if (liveSeen[id] !== undefined && liveSeen[id] !== s) c.updatedAt = Math.max(Date.now(), u, top + 1);
+      if (liveSeen[id] !== undefined && liveSeen[id] !== s) c.updatedAt = Math.max(Date.now(), u + 1, top + 1);
       else if (u < top) c.updatedAt = top;
       liveSeen[id] = s;
       liveTop[id] = Math.max(top, Number(c.updatedAt) || 0);
@@ -9848,14 +9858,14 @@ window.CocLive = (() => {
   function livePullKind(x, ih) {
     const here = x && book.chars[x.cid];
     if (!here || bookIsBlank(x.cid) || (x.u <= LIVE.syncedU(x.cid) && !liveLost(x))) return "";
-    if (LIVE.ownU(x.cid, x.u)) return "mine";
+    if (LIVE.ownU(x.cid, x.u, x.w)) return "mine";
     if (ih === undefined) ih = x.ih;
     if (ih !== undefined && ih === LIVE.imgMark(here.prof && here.prof.img) && livePullCanon(here) === livePullCanon(Object.assign({}, x.c, { id: x.cid }))) return "same";
     return liveLost(x) || liveDirty(x.cid) ? "both" : "safe";
   }
   // 계정 것이 내가 마지막으로 맞춘 것보다 앞 버전 위에 쓰였음 = 같은 순간에 올린 내 것이 덮였음(지금 서버 규칙에선 안 생김). 앞 기준본으로 합침.
   // 이미 맞춘 버전보다 옛 사본은 그냥 늦게 온 것: 그걸로 다시 합치면 「마지막으로 맞춘 때」가 뒤로 돌아가서, 나만 고친 칸을 물어보거나 다른 기기에서 되돌린 값이 묻혔음(2026-12-23)
-  const liveLost = x => { const s = LIVE.syncedU(x.cid); return !!x.b && x.b < s && x.u > s && !LIVE.ownU(x.cid, x.u); };
+  const liveLost = x => { const s = LIVE.syncedU(x.cid); return !!x.b && x.b < s && x.u > s && !LIVE.ownU(x.cid, x.u, x.w); };
   // 계정과 맞췄다고 적을 때의 세션 연결: 이 기기 것. 단 이 기기 것이 더 나중이면 계정 것 → 다음 백업에 이 기기 연결이 올라감
   function liveSyncLink(id, lt) { const own = liveLink(id); return own && (!lt || liveLater(own, lt)) ? lt : own; }
   const livePullTheirs = (x, img) => { const c = normalize(JSON.parse(JSON.stringify(Object.assign({}, x.c, { id: x.cid })))); c.prof.img = img || ""; return secFill(c, book.chars[x.cid]); };
