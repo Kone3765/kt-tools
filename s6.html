@@ -369,6 +369,7 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 .sc-lostck { margin-right: 6px; }
 .sc-lostck input, .sc-lostopt input { width: 16px; height: 16px; margin: 0; accent-color: var(--neg); }
 .sc-lostopt { margin: 0 0 16px; font-size: 14px; color: inherit; }
+.sc-lostopt small { font-size: 12.5px; color: var(--neg); }
 .sc-body { margin: 0; display: grid; gap: 3px; font-size: 13.5px; }
 .sc-body > div { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; }
 .sc-body dt { color: var(--muted); font-size: 12.5px; }
@@ -841,7 +842,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
       <div class="field"><label for="scSpell">주문</label><textarea class="fi" id="scSpell"></textarea></div>
       <div class="field"><label for="scMemo">기타</label><textarea class="fi" id="scMemo"></textarea></div>
     </div>
-    <label class="sc-lostopt"><input type="checkbox" id="scLost"> 이 시나리오에서 로스트</label>
+    <label class="sc-lostopt"><input type="checkbox" id="scLost"> 이 시나리오에서 로스트<small id="scLostWhy" hidden>로그의 마지막 체력이 0이에요</small></label>
     <div class="dlg-actions">
       <button type="button" class="btn" id="scCancel">취소</button>
       <button type="button" class="btn primary" id="scOk">저장</button>
@@ -972,7 +973,7 @@ window.CocLive = (() => {
   const T_RE = /^[A-Za-z0-9_-]{8,24}$/, K_RE = /^[A-Za-z0-9_-]{16,40}$/;
   const why = e => {
     const s = String((e && (e.code || e.message)) || e || "");
-    if (/TABLE_CLOSED/.test(s)) return "키퍼가 이 세션을 종료했어요 — 이제 고친 내용은 이 세션으로 안 가요. 다른 세션에 데려가려면 그 세션의 메이킹 링크를 열고 「이 캐릭터로 참가」를 고르세요";
+    if (/TABLE_CLOSED/.test(s)) return "이 세션은 종료됐어요 — 이제 고친 내용은 이 세션으로 안 가요. 다른 세션에 데려가려면 그 세션의 메이킹 링크를 열고 「이 캐릭터로 참가」를 고르세요";
     if (/permission|PERMISSION_DENIED/i.test(s)) return "권한이 없어요(세션이 없거나 키가 틀렸어요)";
     if (/network|offline|unavailable|Failed to fetch/i.test(s)) return "인터넷 연결을 확인해 주세요";
     if (/admin-restricted|operation-not-allowed/i.test(s)) return "Firebase에서 이 로그인 방법이 꺼져 있어요";
@@ -1280,11 +1281,30 @@ window.CocLive = (() => {
     picsSet(t + "/" + uid + "/" + cid, "");
     // 「내보냄」 표시(kx)는 여기서 안 뗌: 시트가 올라간 뒤에 뗌(clearMark, 시트 쪽 livePushAll) — 올라가기 전에 멈추면 보드엔 없는데 플레이어 보드는 보였음(2026-12-23)
   }
-  // 세션 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
+  // 세션 종료/다시 열기: 종료하면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄. 종료는 이 세션에 시트를 올린 플레이어도 됨(플레이어 보드, 2026-12-23 사용자 요청), 다시 열기는 키퍼만 — 서버 규칙
   async function lockTable(t, on) {
     const { D, db } = await init();
     if (on) await D.set(D.ref(db, "x/" + t), true);
     else await D.remove(D.ref(db, "x/" + t));
+  }
+  // 로스트 표시(2026-12-23 사용자 요청 「세션 끝나고 로스트면 플레이어 보드에도」): 로스트는 보통 세션을 종료한 뒤에 정해지는데 종료한 세션엔 시트를 못 올림
+  // → 로스트인지만 따로 lo/<세션>/<캐릭터> = { l: true·false, at }. 종료한 뒤에도 그 캐릭터를 올린 사람과 키퍼가 쓸 수 있음
+  async function setLost(t, cid, on) {
+    const { D, db } = await init();
+    await D.set(D.ref(db, "lo/" + t + "/" + cid), { l: !!on, at: D.serverTimestamp() });
+  }
+  // cb({ 캐릭터 id: { l, at } })
+  function watchLost(t, cb) {
+    let off = null, dead = false;
+    init().then(({ D, db }) => {
+      if (dead) return;
+      off = D.onValue(D.ref(db, "lo/" + t), snap => {
+        const out = {};
+        snap.forEach(ch => { const v = ch.val() || {}; if (typeof v.l === "boolean") out[ch.key] = { l: v.l, at: Number(v.at) || 0 }; });
+        cb(out);
+      }, () => {});
+    }, () => {});
+    return () => { dead = true; if (off) off(); };
   }
   // 서버에서 지우기: 먼저 잠가서(다시 올라오지 않게) 올라온 시트를 전부 지움
   async function dropTable(t) {
@@ -1301,6 +1321,7 @@ window.CocLive = (() => {
     await wipe("s");
     await wipe("lg");
     await wipe("kx").catch(() => {});
+    await wipe("lo").catch(() => {});
     await D.remove(D.ref(db, "so/" + t));
   }
   // ---- 플레이어 보드 (키퍼가 세션마다 켜고 끔, pb.html) ----
@@ -1986,7 +2007,7 @@ window.CocLive = (() => {
   document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
-  return { held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, setLost, watchLost, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, uploaded, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
@@ -4387,6 +4408,7 @@ window.CocLive = (() => {
     $("scSpell").value = n.spell || "";
     $("scMemo").value = n.memo || "";
     $("scLost").checked = !!init.lost;
+    $("scLostWhy").hidden = init.lost !== "log";
     $("scErr").hidden = true;
     const auto = $("scAuto");
     auto.replaceChildren(Object.assign(document.createElement("b"), { textContent: init.title && !init.pending ? "이 기록에 정리된 변경" : "지난 저장 이후 바뀐 것 (자동)" }));
@@ -4434,7 +4456,7 @@ window.CocLive = (() => {
     if (same) { same.changes = scenMergeChanges(same.changes, changes); same.notes = scenMergeNotes(same.notes, r.notes); same.upd = Date.now(); }
     else C.scen.push({ id: uid(), at: Date.now(), title: r.title, changes, notes: r.notes, before: C.snap }); // before = 이 기록을 지울 때 되돌릴 비교 기준
     scenTable(same || C.scen[C.scen.length - 1]); // 들어가 있는 세션·함께한 사람(sheet_live.js)
-    scenLostPut(same || C.scen[C.scen.length - 1], r.lost, !!same && same === pend); // 창에 그 기록의 상태가 보이고 있었을 때만 끔
+    scenLostPut(same || C.scen[C.scen.length - 1], r.lost, !!same && same === pend, true); // 창에 그 기록의 상태가 보이고 있었을 때만 끔
     C.snap = snapOf();
     // 시나리오를 마쳤으니 그 시나리오의 키퍼 추천 기능은 지움(2026-12-21 사용자 요청 — 다음 시나리오 링크가 새 추천을 붙임)
     const recGone = !!(C.rec && (C.rec.skills || []).length);
@@ -5262,6 +5284,7 @@ window.CocLive = (() => {
       liveConn = ok;
       if (back) { // 끊겼다 다시 붙으면 못 보낸 것 다시
         livePushAll();
+        liveLostSoon();
         Object.keys(liveWatch).filter(t => (liveRows[t] || {}).err).forEach(liveUnwatch); // 못 열었던 세션은 다시 엶
         if (boardOpen) liveWatchAll();
         if (liveBackupErr) liveBackupAll();
@@ -5344,6 +5367,7 @@ window.CocLive = (() => {
   }
   function liveAfterSave() {
     if (!LIVE || viewMode || !liveMap) return;
+    liveLostSoon();
     liveWatchCur(); // 보고 있는 시트가 바뀌었으면 계정 백업 지켜보기도 옮김(구글 로그인 때만)
     liveTouch();
     liveBackupSoon();
@@ -5362,6 +5386,7 @@ window.CocLive = (() => {
     if (!quick) saveNow();
     if (livePushTimer) { clearTimeout(livePushTimer); livePushTimer = null; livePushAll(); }
     if (liveBackupTimer) { clearTimeout(liveBackupTimer); liveBackupTimer = null; liveBackupAll(quick); }
+    if (liveLostT) liveLostSend();
   }
   window.addEventListener("pagehide", () => liveFlush(true)); // 시트의 pagehide 저장 뒤에 불림
   // 잠긴 세션은 한 번 알면 그 페이지에선 안 보내고(live.js가 x/<세션>을 지켜봄), 풀리면 바로 보냄
@@ -5486,7 +5511,7 @@ window.CocLive = (() => {
   }
   // 잠긴 세션이라 다시 참가하지 못함 → 「방금 참가함」을 뗌(잠긴 동안 내보내면 잠금을 풀어도 안 들어가게).
   // 단 인터넷이 끊겼거나 막 이어진 참이거나 방금 참가했으면 「잠김」이 옛 소식일 수 있어(키퍼가 막 풀었음) 몇 초 뒤에 다시 보고 정함
-  const LIVE_SHUT_TEXT = "다시 참가하지 못했어요 — 키퍼가 이 세션을 종료했어요. 키퍼가 세션을 다시 열면 링크로 들어와 주세요.";
+  const LIVE_SHUT_TEXT = "다시 참가하지 못했어요 — 이미 종료된 세션이에요. 키퍼가 세션을 다시 열면 링크로 들어와 주세요.";
   var liveConnAt = 0, liveShutT = {}, liveOutT = {}, liveReAt = {}, liveShutOut = {}; // liveReAt = 이 창에서 참가한 때, liveShutOut = 잠겨서 못 들어간 세션
   function liveReShut(id, t) {
     if (!liveReOn(id, t)) return;
@@ -5805,7 +5830,7 @@ window.CocLive = (() => {
     const x = liveShareData(c), bad = ksWhy(c), sec = String((c.notes || {}).secret || "").trim(), items = String((c.notes || {}).items || "").trim(), own = boardCanOpen(e);
     const cells = swapRows(), typed = cells.filter(r => c.ab[r.key].v != null && !c.ab[r.key].dice).length, rolls = c.mode === "all" ? c.roll.count : c.ehist.length;
     const late = liveED === "7" && c.locked && ageBand(c) && lockLeft(c) ? " · 나이 보정 남음" : ""; // 능력치가 더 바뀔 수 있음
-    const sig = JSON.stringify([x, sec, items, c.mode, !!c.locked, late, bad, own, typed, rolls, scenIsLost(c)]), old = kpCards.get(e.key);
+    const lost = kpLost(e, c), sig = JSON.stringify([x, sec, items, c.mode, !!c.locked, late, bad, own, typed, rolls, lost]), old = kpCards.get(e.key);
     if (old && old.sig === sig) return old.node;
     const now = () => boardChars().find(y => y.e.key === e.key) || { e, c }; // 카드에 안 나오는 칸(굴림 기록 등)만 바뀌면 카드를 다시 안 그리니, 누를 때 지금 시트로
     const show = n => (n == null ? "–" : String(n)), hobby = liveED === "6" ? "취미" : "관심";
@@ -5824,7 +5849,7 @@ window.CocLive = (() => {
     if (typed) tags.append(kpEl("span", "", "직접 입력" + (typed < cells.length ? " " + typed + "칸" : "")));
     if (bad) tags.append(kpEl("span", "bad", "⚠ 검증 실패 — " + bad));
     if (x.mad) tags.append(kpEl("span", "bad", x.mad));
-    if (scenIsLost(c)) tags.append(kpEl("span", "bad", "로스트"));
+    if (lost) tags.append(kpEl("span", "bad", "로스트"));
     nm.append(tags);
     if (x.meta) nm.append(kpEl("span", "meta", x.meta));
     if (x.quote) nm.append(kpEl("span", "meta", "「" + x.quote + "」"));
@@ -6190,6 +6215,7 @@ window.CocLive = (() => {
     if (board.length) row.append(btn("모아 둔 파일 " + board.length + "명", () => boardGo(BOARD_FILES)));
     box.replaceChildren(open.length ? grid(open, i => (i === 0 && open.length > 1 ? "new" : "")) : mkSpan("empty-hint", "진행 중인 세션이 없어요."), row, ...(old && shut.length ? [grid(shut, () => "shut")] : []));
   }
+  var liveEnding = new Set(); // 이 창에서 「세션 종료」를 누른 세션
   function liveWatchTable(tb) {
     if (!LIVE || !tb || liveWatch[tb.t]) return;
     liveRows[tb.t] = { rows: [], other: 0, err: "", loading: true, locked: false, share: false, shares: null };
@@ -6206,10 +6232,19 @@ window.CocLive = (() => {
       liveRepaint();
     });
     const offShare = () => { offOn(); if (offList) offList(); };
-    const offTable = LIVE.watchTable(tb.t, tb.k, (list, kicked) => liveGot(tb.t, list, kicked),
+    // 로스트 표시(lost)와, 종료한 세션이면 세션 로그(logs)도 — 카드의 「로스트」에 씀(kpLost). 키퍼로 등록된 뒤에(시트 목록이 오면) 지켜봄
+    let offLost = null, offLogs = null, was;
+    const got = k => x => { if (!liveRows[tb.t]) return; liveRows[tb.t][k] = x; liveRepaint(); };
+    const offTable = LIVE.watchTable(tb.t, tb.k, (list, kicked) => { liveGot(tb.t, list, kicked); if (!offLost) offLost = LIVE.watchLost(tb.t, got("lost")); },
       err => { liveRows[tb.t] = Object.assign(liveRows[tb.t] || { rows: [], other: 0 }, { err, loading: false }); liveRepaint(); },
-      locked => { liveShut[tb.t] = locked; if (liveRows[tb.t]) { liveRows[tb.t].locked = locked; liveRepaint(); } });
-    liveWatch[tb.t] = () => { offShare(); offTable(); };
+      locked => {
+        liveShut[tb.t] = locked;
+        if (locked && !offLogs) offLogs = LIVE.watchLogs(tb.t, got("logs"));
+        if (locked && was === false && !liveEnding.has(tb.t) && boardOpen && boardView === tb.t) setStatus("「" + (tb.title || "이름 없음") + "」 세션이 종료됐어요(플레이어도 종료할 수 있어요). 실수면 「세션 다시 열기」를 누르세요.");
+        was = locked;
+        if (liveRows[tb.t]) { liveRows[tb.t].locked = locked; liveRepaint(); }
+      });
+    liveWatch[tb.t] = () => { offShare(); offTable(); if (offLost) offLost(); if (offLogs) offLogs(); };
   }
   function liveUnwatch(t) {
     if (liveWatch[t]) liveWatch[t]();
@@ -6251,7 +6286,7 @@ window.CocLive = (() => {
     // 세션의 판(6·7): 올라온 시트가 한 판뿐이면 그 판으로 적음 — 다른 판 보드를 한 번 잘못 누르면 그 판으로 굳던 것(2026-12-22)
     const tb = liveTables.find(x => x.t === t), ed = best.size && !others.size ? liveED : !best.size && others.size ? (liveED === "6" ? "7" : "6") : "";
     if (tb && ed && tb.ed !== ed && !liveSync) { tb.ed = ed; saveLiveTables(); }
-    liveRows[t] = { rows, other: others.size, err: "", loading: false, locked: !!(liveRows[t] && liveRows[t].locked), share: !!(liveRows[t] && liveRows[t].share), shares: (liveRows[t] && liveRows[t].shares) || null };
+    liveRows[t] = { rows, other: others.size, err: "", loading: false, locked: !!(liveRows[t] && liveRows[t].locked), share: !!(liveRows[t] && liveRows[t].share), shares: (liveRows[t] && liveRows[t].shares) || null, lost: (liveRows[t] || {}).lost, logs: (liveRows[t] || {}).logs };
     const nm = v => (typeof v === "string" ? v.slice(0, 60).trim() : "");
     liveParty(t, [...who.values()].sort((a, b) => (a.c.createdAt || 0) - (b.c.createdAt || 0)).map(x => ({ cid: x.cid, kp: x.kp || x.uid === LIVE.myUid(), who: [nm((x.c.prof || {}).name), nm((x.c.prof || {}).player)] })).filter(x => x.who[0] || x.who[1]));
     const last = Math.max(0, ...list.map(x => x.at));
@@ -6361,6 +6396,7 @@ window.CocLive = (() => {
     // 「세션 종료」 = 세션을 잠금(2026-12-23 사용자 요청으로 이름 바꿈, 전엔 「세션 잠그기」·「잠금 풀기」)
     if (!r.locked) btn("세션 종료", async () => {
       if (!(await askConfirm(name + " 세션을 종료할까요?", "시나리오가 끝났을 때 누르세요. 지금 시트들은 이 보드에 그대로 남고, 플레이어가 나중에 시트를 고쳐도(성장·다른 키퍼 세션에 데려가기 등) 여기엔 안 올라와요. 세션 목록의 「종료한 세션」으로 옮겨지고, 「세션 다시 열기」로 되돌릴 수 있어요.", "종료하기"))) return;
+      liveEnding.add(tb.t);
       LIVE.lockTable(tb.t, true).then(() => setStatus(name + " 세션을 종료했어요. 보드엔 지금 시트가 남아요."), err => setStatus("종료하지 못했어요 — " + LIVE.why(err), true));
     });
     else btn("세션 다시 열기", async () => {
@@ -7714,7 +7750,7 @@ window.CocLive = (() => {
   }
   // 키퍼가 잠갔거나 서버에서 지운 세션인지(모르면 아닌 걸로)
   const mkClosed = t => (LIVE ? Promise.race([LIVE.isClosed(t).catch(() => false), new Promise(r => setTimeout(() => r(false), navigator.onLine === false ? 0 : 6000))]) : Promise.resolve(false));
-  const mkClosedText = (title, more) => (title ? "「" + title + "」" : "이") + " 세션은 끝났어요(키퍼가 종료했거나 지웠어요) — " + (more ? "캐릭터를 더 넣을 수 없어요." : "이 링크로는 참가할 수 없어요. 키퍼에게 새 링크를 받아 주세요.");
+  const mkClosedText = (title, more) => (title ? "「" + title + "」" : "이") + " 세션은 끝났어요(종료했거나 지운 세션이에요) — " + (more ? "캐릭터를 더 넣을 수 없어요." : "이 링크로는 참가할 수 없어요. 키퍼에게 새 링크를 받아 주세요.");
   // 주소의 #mk… 를 지움: 새로 고침할 때마다 링크를 다시 연 걸로 치지 않게
   const mkDone = () => { mkWaitOff(); try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) {} };
   async function mkReopen(m, id) {
@@ -8164,9 +8200,88 @@ window.CocLive = (() => {
     });
     acts.prepend(lab);
   }
-  function scenLostPut(sc, on, clear) { if (on) sc.lost = true; else if (clear) delete sc.lost; }
-  // 「변경 저장」 창을 열 때 로스트 칸: 이어서 저장할 기록이 로스트거나, 지난 저장 뒤 키퍼가 보낸 로그에서 마지막 체력이 0이었으면 켜 둠
-  function scenLostHint(pend) { const at = (C.snap && C.snap.at) || 0; return !!(pend && pend.lost) || (Array.isArray(C.growLogs) ? C.growLogs : []).some(l => l && l.d && l.at > at); }
+  // asked = 「변경 저장」 창에서 정함: 키퍼가 보낸 로그에선 마지막 체력이 0이라 켜 뒀던 체크를 끈 것이면 「로스트 아님」도 알림
+  function scenLostPut(sc, on, clear, asked) {
+    if (on) sc.lost = true;
+    else if (clear) delete sc.lost;
+    if (asked && !on && scenLostHint()) liveLostNo(sc);
+  }
+  // 「변경 저장」 창을 열 때 로스트 칸: 이어서 저장할 기록이 로스트거나(true), 지난 저장 뒤 키퍼가 보낸 로그·세션에 올라온 로그(아직 안 넣은 것)에서 마지막 체력이 0이었으면("log") 켜 둠
+  function scenLostHint(pend) {
+    const at = (C.snap && C.snap.at) || 0, x = scenSharedLogs();
+    let on = (Array.isArray(C.growLogs) ? C.growLogs : []).some(l => l && l.d && l.at > at);
+    (x ? x.logs : []).filter(l => l.at > at).forEach(l => { const s = logState(C, l); if (s.dead != null && !s.by) on = s.dead; });
+    return pend && pend.lost ? true : on ? "log" : false;
+  }
+  // ---- 로스트를 그 세션의 플레이어 보드·키퍼 보드에도(2026-12-23 사용자 요청) ----
+  // 로스트는 보통 세션을 종료한 뒤에 정해지는데 종료한 세션엔 시트를 못 올리므로, 로스트인지만 따로 알림(live.js setLost, 종료한 뒤에도 됨).
+  // 어느 세션의 로스트인지 = 그 기록의 세션(tb). 지금 들어가 있는 세션엔 어느 기록이든 로스트면 알림(키퍼 보드 카드와 같게). 「연동 멈추기」 한 세션엔 안 알림.
+  // 이 브라우저에 적어 둠 { "<세션>/<캐릭터>": { w: 알릴 값 1·0, s: 보낸 값, n·at: 거절된 횟수·때 } } → 바뀔 때만 보내고 못 보냈으면 다음에 다시.
+  // 거절되면(서버에서 지운 세션, 다른 계정으로 올렸던 시트) 20분부터 두 배씩 뜸하게
+  const LIVE_LOST_KEY = STORE + ":lost";
+  var liveLostT = null, liveLostFly = new Set();
+  function liveLostRead() { try { const x = JSON.parse(localStorage.getItem(LIVE_LOST_KEY) || "{}"); return x && typeof x === "object" ? x : {}; } catch (e) { return {}; } }
+  function liveLostSet(k, v) { const x = liveLostRead(); delete x[k]; x[k] = v; try { localStorage.setItem(LIVE_LOST_KEY, JSON.stringify(Object.fromEntries(Object.entries(x).slice(-200)))); } catch (e) {} }
+  // 로스트가 아니라고 직접 정함(로그의 마지막 체력은 0인데 체크를 끔) → 보드가 로그만 보고 로스트로 보여 주지 않게
+  function liveLostNo(sc) { if (LIVE && C && sc && sc.tb && sc.tb.t) { liveLostSet(sc.tb.t + "/" + C.id, { w: 0 }); liveLostSoon(); } }
+  function liveLostSoon() { if (LIVE && !viewMode && !liveSync && !liveLostT) liveLostT = setTimeout(liveLostSend, 1000); }
+  // 이 캐릭터가 로스트한 세션들. any = 어느 세션인지 모르는 로스트 기록도 있음
+  function liveLostIn(c) {
+    const recs = (Array.isArray(c.scen) ? c.scen : []).filter(x => x && x.lost), v = liveMap[c.id], on = new Set(recs.map(x => (x.tb || {}).t).filter(Boolean));
+    if (v && recs.length) on[v.off ? "delete" : "add"](v.t);
+    return { on, any: recs.some(x => !(x.tb && x.tb.t)) };
+  }
+  function liveLostSend() {
+    clearTimeout(liveLostT);
+    liveLostT = null;
+    if (viewMode || liveSync || bookOff) return;
+    const m = liveLostRead(), put = (k, v) => { m[k] = v; liveLostSet(k, v); };
+    // 옆 탭이 방금 켠 것을 이 탭의 옛 내용만 보고 끄지 않게, 끌 땐 저장된 시트도 봄
+    const kept = id => { try { return JSON.parse(localStorage.getItem(STORE)).chars[id] || null; } catch (e) { return null; } };
+    Object.values(book.chars).forEach(c => {
+      const { on, any } = liveLostIn(c);
+      on.forEach(t => { const k = t + "/" + c.id; if (!m[k] || m[k].w !== 1) put(k, { w: 1, s: (m[k] || {}).s }); });
+      if (any) return;
+      Object.keys(m).filter(k => m[k].w === 1 && k.endsWith("/" + c.id) && !on.has(k.split("/")[0])).forEach(k => {
+        const v = liveMap[c.id], t = k.split("/")[0], old = kept(c.id);
+        if (v && v.off && v.t === t) return; // 연동을 멈춘 세션엔 더 안 알림
+        if (!old || !liveLostIn(old).on.has(t)) put(k, { w: 0, s: m[k].s });
+      });
+    });
+    Object.entries(m).forEach(([k, x]) => {
+      if (x.w === x.s || liveLostFly.has(k) || (x.n && Date.now() < x.at + 6e5 * 2 ** Math.min(x.n, 12))) return;
+      const [t, id] = k.split("/");
+      liveLostFly.add(k);
+      LIVE.setLost(t, id, x.w === 1).then(() => 1, e => (/permission/i.test(String((e && (e.code || e.message)) || e)) ? 0 : -1)).then(r => {
+        liveLostFly.delete(k);
+        const y = liveLostRead()[k];
+        if (!y || bookOff) return;
+        if (r === 1) liveLostSet(k, { w: y.w, s: x.w });
+        else if (r === 0 && y.w === x.w) liveLostSet(k, { w: y.w, s: y.s, n: (x.n || 0) + 1, at: Date.now() });
+        if (y.w !== x.w) liveLostSoon(); // 보내는 사이 바뀜
+      });
+    });
+  }
+  // 이 세션에서 로스트한 캐릭터들(플레이어 보드도 같이 씀). cards = [{ cid, name }], flags = 시트·키퍼가 알린 것 { cid: { l, at } }, logs = 세션에 올라온 로그(오래된 것부터)
+  // 종료한 세션이면 로그의 마지막 체력이 0인 캐릭터도 — 하는 중이면 다음 회차에 일어날 수도 있어서 안 봄. 둘이 다르면 나중 것.
+  // 로그의 이름은 카드와 똑같거나 띄어 쓴 낱말 하나가 같고, 그런 카드가 하나뿐일 때만. 같은 파일을 탭마다 따로 올렸으면 하나라도 0이면 0
+  function liveLostSee(cards, flags, logs, ended) {
+    const out = new Set(cards.filter(x => (flags[x.cid] || {}).l).map(x => x.cid)), last = new Map();
+    if (ended) (logs || []).forEach(l => (l.hp || []).forEach(h => {
+      const r = cards.map(x => liveNameRank(h.who, x.name)), top = Math.max(0, ...r), hit = cards.filter((_, i) => r[i] === top);
+      if (top < 2 || hit.length > 1) return;
+      const f = String(l.h).split(/[^0-9a-z]/i)[0], q = last.get(hit[0].cid);
+      if (!(q && q.dead && q.f === f && q.l !== l)) last.set(hit[0].cid, { dead: h.v <= 0, at: l.at, f, l });
+    }));
+    last.forEach((x, cid) => { if (x.dead && x.at > ((flags[cid] || {}).at || 0)) out.add(cid); });
+    return out;
+  }
+  // 키퍼 보드 카드의 로스트: 알려 온 것이 있으면 그것, 없으면 올라온 시트의 기록. 종료한 세션이면 세션 로그도
+  function kpLost(e, c) {
+    const r = e.src === "live" ? liveRows[e.t] : null, f = r && (r.lost || {})[e.cid];
+    if (f ? f.l : scenIsLost(c)) return true;
+    return !!r && liveLostSee(r.rows.map(x => ({ cid: x.e.cid, name: x.c.prof.name || "" })), r.lost || {}, r.logs, r.locked).has(e.cid);
+  }
   // ---- 같은 로그로 두 번 성장하지 않게(2026-12-22) ----
   // 넣은 로그마다 { h: 파일 해시(뒤에 고른 탭 표시가 붙기도 함), s: 그때 본 성공 기능(안 고른 것까지), k: [이 캐릭터의 판정 수, 그 내용 해시] }를 남김:
   // 다녀온 시나리오 기록의 logs, 키퍼가 보낸 성장 체크로 받은 건 growLogs 안. s가 없는 예전 것은 그 파일을 통째로 넣은 걸로 봄
@@ -8372,6 +8487,7 @@ window.CocLive = (() => {
               shared = r.dup ? " 플레이어 보드엔 이미 올라와 있는 로그예요." : " 플레이어 보드 「📜 세션 로그」에도 올렸어요.";
             } catch (e2) { shared = " 플레이어 보드에는 못 올렸어요 — " + LIVE.why(e2); }
           }
+          chars.filter(ch => look(ch).dead).forEach(ch => LIVE.setLost(t, ch.x.e.cid, ch.lost !== false).catch(() => {})); // 로스트(또는 아니라고 끈 것)는 보드에 바로
           d.close();
           setStatus((jobs.length ? jobs.length + "명의 시트에 성공 체크를 보냈어요: " + jobs.map(j => nameOf(j.ch) + "(" + j.skills.concat(j.lost ? "로스트" : []).join(", ") + ")").join(" · ") + ". 플레이어가 시트를 열면 체크돼요." : "") + shared, /못 올렸어요/.test(shared));
         } catch (e) { err("보내지 못했어요 — " + LIVE.why(e)); }
@@ -9313,6 +9429,7 @@ window.CocLive = (() => {
       if (!sc) { sc = { id: uid(), at: Date.now(), title, changes: [], notes: {}, before: snapCopy() }; C.scen.push(sc); }
       scenTable(sc);
       scenLostPut(sc, lost);
+      if (!lost && dead()) liveLostNo(sc);
       const at = Date.now(), wait = scenLastAt(sc) > scenDoneAt(sc);
       scenMark(sc);
       if (!labels.length && !wait) sc.savedAt = at; // 새로 체크한 게 없으면 저장할 것도 없음 → 다음 시나리오의 「변경 저장」이 이 기록으로 안 잡히게
@@ -9344,14 +9461,14 @@ window.CocLive = (() => {
     liveLogWatch[t] = rec;
   }
   const logRolls = l => Object.assign(l.rows.map(r => ({ who: r[0], name: r[1], ok: r[2], secret: !!r[3] })), { hp: l.hp || [] });
-  // 이 로그에서 이 캐릭터가 더 넣을 것 → { n: 새로 체크할 기능 수(이름을 못 찾은 새 로그는 1), by: 다 넣었으면 어디에 넣었는지 }. 저장할 때마다 불려서 답을 기억해 둠
+  // 이 로그에서 이 캐릭터가 더 넣을 것 → { n: 새로 체크할 기능 수(이름을 못 찾은 새 로그는 1), by: 다 넣었으면 어디에 넣었는지, dead: 마지막 체력이 0인지(체력 줄이 없으면 null) }. 저장할 때마다 불려서 답을 기억해 둠
   var logMemo = new Map();
   function logState(c, l) {
     const ents = liveSkillEntries(c), key = JSON.stringify([c.id, l.id, c.prof.name, logsIn(c).map(x => [x.l.h, (x.l.s || []).length, x.by]), ents.map(e => [e.label, e.as])]);
     let x = logMemo.get(key);
     if (!x) {
       const rs = logRolls(l), mine = liveNameHits([...new Set(rs.concat(rs.hp).map(r => r.who))], c.prof.name), v = logSplit(c, l.h, rs.filter(r => mine.includes(r.who)), ents);
-      x = { n: mine.length ? growOn(v, new Map()).length || (!v.by && logDead(rs.hp, mine) ? 1 : 0) : v.by ? 0 : 1, by: v.t.got.size ? "" : v.by };
+      x = { n: mine.length ? growOn(v, new Map()).length || (!v.by && logDead(rs.hp, mine) ? 1 : 0) : v.by ? 0 : 1, by: v.t.got.size ? "" : v.by, dead: rs.hp.some(h => mine.includes(h.who)) ? logDead(rs.hp, mine) : null };
       if (logMemo.size > 60) logMemo.clear();
       logMemo.set(key, x);
     }
@@ -10589,6 +10706,7 @@ window.CocLive = (() => {
     Object.keys(liveMap).forEach(id => { if (book.chars[id]) liveKeep(book.chars[id]); });
     if (Object.keys(liveMap).some(liveOf)) { liveEnsureConn(); livePushAll(); }
     if (liveSync) { liveWatchAll(); return; }
+    liveLostSoon();
     paintAcct();
     LIVE.onAccount(a => {
       const was = !!(liveAcct && liveAcct.google);

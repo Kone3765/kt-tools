@@ -240,7 +240,7 @@ window.CocLive = (() => {
   const T_RE = /^[A-Za-z0-9_-]{8,24}$/, K_RE = /^[A-Za-z0-9_-]{16,40}$/;
   const why = e => {
     const s = String((e && (e.code || e.message)) || e || "");
-    if (/TABLE_CLOSED/.test(s)) return "키퍼가 이 세션을 종료했어요 — 이제 고친 내용은 이 세션으로 안 가요. 다른 세션에 데려가려면 그 세션의 메이킹 링크를 열고 「이 캐릭터로 참가」를 고르세요";
+    if (/TABLE_CLOSED/.test(s)) return "이 세션은 종료됐어요 — 이제 고친 내용은 이 세션으로 안 가요. 다른 세션에 데려가려면 그 세션의 메이킹 링크를 열고 「이 캐릭터로 참가」를 고르세요";
     if (/permission|PERMISSION_DENIED/i.test(s)) return "권한이 없어요(세션이 없거나 키가 틀렸어요)";
     if (/network|offline|unavailable|Failed to fetch/i.test(s)) return "인터넷 연결을 확인해 주세요";
     if (/admin-restricted|operation-not-allowed/i.test(s)) return "Firebase에서 이 로그인 방법이 꺼져 있어요";
@@ -548,11 +548,30 @@ window.CocLive = (() => {
     picsSet(t + "/" + uid + "/" + cid, "");
     // 「내보냄」 표시(kx)는 여기서 안 뗌: 시트가 올라간 뒤에 뗌(clearMark, 시트 쪽 livePushAll) — 올라가기 전에 멈추면 보드엔 없는데 플레이어 보드는 보였음(2026-12-23)
   }
-  // 세션 잠그기/풀기: 잠그면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄
+  // 세션 종료/다시 열기: 종료하면 플레이어가 더 못 올리고, 키퍼는 마지막 상태를 계속 봄. 종료는 이 세션에 시트를 올린 플레이어도 됨(플레이어 보드, 2026-12-23 사용자 요청), 다시 열기는 키퍼만 — 서버 규칙
   async function lockTable(t, on) {
     const { D, db } = await init();
     if (on) await D.set(D.ref(db, "x/" + t), true);
     else await D.remove(D.ref(db, "x/" + t));
+  }
+  // 로스트 표시(2026-12-23 사용자 요청 「세션 끝나고 로스트면 플레이어 보드에도」): 로스트는 보통 세션을 종료한 뒤에 정해지는데 종료한 세션엔 시트를 못 올림
+  // → 로스트인지만 따로 lo/<세션>/<캐릭터> = { l: true·false, at }. 종료한 뒤에도 그 캐릭터를 올린 사람과 키퍼가 쓸 수 있음
+  async function setLost(t, cid, on) {
+    const { D, db } = await init();
+    await D.set(D.ref(db, "lo/" + t + "/" + cid), { l: !!on, at: D.serverTimestamp() });
+  }
+  // cb({ 캐릭터 id: { l, at } })
+  function watchLost(t, cb) {
+    let off = null, dead = false;
+    init().then(({ D, db }) => {
+      if (dead) return;
+      off = D.onValue(D.ref(db, "lo/" + t), snap => {
+        const out = {};
+        snap.forEach(ch => { const v = ch.val() || {}; if (typeof v.l === "boolean") out[ch.key] = { l: v.l, at: Number(v.at) || 0 }; });
+        cb(out);
+      }, () => {});
+    }, () => {});
+    return () => { dead = true; if (off) off(); };
   }
   // 서버에서 지우기: 먼저 잠가서(다시 올라오지 않게) 올라온 시트를 전부 지움
   async function dropTable(t) {
@@ -569,6 +588,7 @@ window.CocLive = (() => {
     await wipe("s");
     await wipe("lg");
     await wipe("kx").catch(() => {});
+    await wipe("lo").catch(() => {});
     await D.remove(D.ref(db, "so/" + t));
   }
   // ---- 플레이어 보드 (키퍼가 세션마다 켜고 끔, pb.html) ----
@@ -1254,7 +1274,7 @@ window.CocLive = (() => {
   document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
-  return { held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, setLost, watchLost, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, uploaded, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
