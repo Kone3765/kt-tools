@@ -7297,6 +7297,9 @@ window.CocLive = (() => {
   // 배분 칸 뜻 짐작: 칸 합계를 직업·관심·성장 점수와 맞춰 봄
   const gsSums = (p, f) => Array.from({ length: p.allocN }, (_, i) => p.skills.reduce((s, x) => s + (f && !f(x) ? 0 : x.alloc[i] || 0), 0));
   const gsSums0 = p => gsSums(p, x => !gsIsCm(x.name));
+  // 크툴루 신화의 배분 칸 뜻: 6판은 직업·취미 칸이 잠겨 있어 전부 성장. 7판은 관심 점수를 쓸 수 있어서(p.36·75) 「관심」 칸에 적힌 것은 관심 그대로, 나머지는 성장(2026-12-24)
+  // 단 신화를 빼야 관심 점수가 딱 맞는 양식은 원래 시트가 신화를 점수로 안 센 것 → 성장
+  const gsCmCols = (p, cols) => { const S0 = gsSums0(p); return cols.map((v, i) => (v === "skip" || (v === "hobby" && liveED === "7" && S0[i] !== p.pools.hobby) ? v : "grow")); };
   function gsGuessCols(p) {
     const n = p.allocN, S = gsSums(p), S0 = gsSums0(p);
     const { job: J, hobby: H, grow: G } = p.pools, out = new Array(n).fill("");
@@ -7328,9 +7331,9 @@ window.CocLive = (() => {
   }
   // 직업·관심 칸 합이 원래 시트의 점수보다 많으면(성장이 섞인 양식) 넘친 만큼 알림
   function gsOverText(p, cols) {
-    const S0 = gsSums0(p), out = [];
+    const S0 = gsSums0(p), S = gsSums(p), cmc = gsCmCols(p, cols), out = [];
     cols.forEach((v, i) => {
-      const P = v === "job" ? p.pools.job : v === "hobby" ? p.pools.hobby : null, d = P == null ? 0 : S0[i] - P;
+      const P = v === "job" ? p.pools.job : v === "hobby" ? p.pools.hobby : null, d = P == null ? 0 : (cmc[i] === "hobby" ? S : S0)[i] - P;
       if (d > 0) out.push("「" + (v === "job" ? "직업" : GS_HOB) + "」 칸에 점수보다 " + d + "점 더 들어 있어요" + (p.pools.grow === d ? "(원래 시트의 성장 " + d + "점)" : "") + " — 시트에서 성장 칸으로 옮겨 주세요.");
     });
     return out;
@@ -7385,9 +7388,10 @@ window.CocLive = (() => {
       // 적힌 특성치는 나이 보정(감소·교육 향상·10대 행운)이 다 끝난 값 → 시트가 또 깎지 않게(나이는 이동력에만 씀). 2026-12-22: 42세 외모 75가 70이 되던 것
       c.ageDone = true;
       let mixed = false;
+      const cmc = gsCmCols(p, cols);
       p.skills.forEach(s => {
         const pts = { job: 0, hobby: 0, grow: 0 }, cm = gsIsCm(s.name);
-        s.alloc.forEach((n, i) => { const t = cm && cols[i] !== "skip" ? "grow" : cols[i]; if (t === "mixed") { pts.job += n; if (n) mixed = true; } else if (pts[t] != null) pts[t] += n; }); // 크툴루 신화는 어느 칸에 적혔든 성장(직업·관심 칸은 잠겨 있어 못 옮김)
+        s.alloc.forEach((n, i) => { const t = (cm ? cmc : cols)[i]; if (t === "mixed") { pts.job += n; if (n) mixed = true; } else if (pts[t] != null) pts[t] += n; }); // 크툴루 신화는 관심 점수면 관심, 아니면 성장(직업 칸은 잠겨 있어 못 옮김)
         const m = gs7Skill(s.name), succ = s.succ && !(m && m.row && m.row.noCheck);
         if (!pts.job && !pts.hobby && !pts.grow && !succ) return; // 안 찍은 기능은 그대로(초기치는 시트가 계산)
         // 재력엔 관심 점수를 못 씀(사용자 규칙) → 직업 칸으로(전엔 시트를 여는 순간 말없이 사라졌음)
@@ -7664,8 +7668,9 @@ window.CocLive = (() => {
     const pools = [["직업 점수", p.pools.job], [GS_HOB + " 점수", p.pools.hobby], ["성장·기타", p.pools.grow]].filter(x => x[1] != null).map(x => x[0] + " " + x[1]).join(" · ");
     const sk = el("div", "grow-chips");
     let succN = 0;
+    const cmc = gsCmCols(p, s.cols);
     p.skills.forEach(x => {
-      const cm = gsIsCm(x.name), pts = x.alloc.map((n, i) => (n ? (cm && s.cols[i] !== "skip" ? "성장" : (GS_COL_NAME[s.cols[i]] || "").replace(/\(.*/, "")) + n : "")).filter(Boolean); // 크툴루 신화는 늘 성장 칸으로
+      const cm = gsIsCm(x.name), pts = x.alloc.map((n, i) => (n ? (GS_COL_NAME[(cm ? cmc : s.cols)[i]] || "").replace(/\(.*/, "") + n : "")).filter(Boolean);
       const m = six ? gs6Skill(x.name, p, x.base) : gs7Skill(x.name), succ = x.succ && !cm && !(m && m.row && m.row.noCheck);
       if (!pts.length && !succ) return;
       if (succ) succN++;
@@ -9405,10 +9410,16 @@ window.CocLive = (() => {
         list.append(lb);
       }
       list.scrollTop = y;
-      // 이미 넣은 로그이고 더 넣을 판정도 없으면 막음. 같은 파일이어도 안 넣은 판정(은닉 탭 등)이 남았으면 그것만 더 넣을 수 있음
-      ok.disabled = !!v.by && !v.t.got.size;
-      err(ok.disabled ? "이 로그는 이미 " + v.by + " 넣었어요 — 같은 로그로 두 번 성장할 수는 없어요." : "");
+      gate();
     }
+    // 이미 넣은 로그이고 더 넣을 판정도 없으면 막음. 같은 파일이어도 안 넣은 판정(은닉 탭 등)이 남았으면 그것만 더 넣을 수 있음
+    // 「시트에 없는 이름」은 체크해야 넣는 것이라 체크할 때마다 다시 봄(전엔 체크해도 잠겨 있었음, 2026-12-24)
+    function gate() {
+      const v = look();
+      ok.disabled = !!v.by && !v.t.got.size && !growOn(v, hand).length;
+      err(ok.disabled ? "이 로그는 이미 " + v.by + " 넣었어요 — " + (v.t.unk.size ? "더 넣을 수 있는 건 시트에 없는 이름뿐이에요. 넣으려면 위에서 체크하세요." : "같은 로그로 두 번 성장할 수는 없어요.") : "");
+    }
+    $("slList").onchange = gate;
     paint();
     ok.addEventListener("click", async () => {
       if (!C || C.id !== target) { d.close(); return; }
