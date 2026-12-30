@@ -42,6 +42,9 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
 .search { font: inherit; font-size: 14px; padding: 7px 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); min-width: 0; flex: 1 1 200px; max-width: 320px; }
 .search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.grid .goneline { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 14px; font-weight: 700; color: var(--neg); }
+.grid .goneline:first-child { margin-top: 0; }
+.grid .goneline::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .card { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .card:hover, .card:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .card a.open { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: start; text-decoration: none; color: inherit; padding: 12px 50px 12px 12px; border-radius: 10px; outline: none; }
@@ -117,10 +120,11 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 5vw, 34
   <div class="site-note" id="siteNote" hidden></div>
   <section class="tables" id="tables" hidden aria-labelledby="tblTitle"></section>
   <div class="bar">
-    <div class="seg" role="group" aria-label="판 고르기" id="seg">
+    <div class="seg" role="group" aria-label="판·로스트 고르기" id="seg">
       <button type="button" data-ed="" aria-pressed="true">전체<small id="n-all"></small></button>
       <button type="button" data-ed="6" aria-pressed="false">6판<small id="n-6"></small></button>
       <button type="button" data-ed="7" aria-pressed="false">7판<small id="n-7"></small></button>
+      <button type="button" data-ed="lost" aria-pressed="false">로스트<small id="n-lost"></small></button>
     </div>
     <input class="search" id="q" type="search" placeholder="이름·직업·시나리오 찾기" aria-label="캐릭터 찾기" autocomplete="off">
   </div>
@@ -1460,7 +1464,7 @@ window.CocLive = (() => {
   const dropped = new Set(); // 이 페이지에서 지운 계정 백업(늦게 도착한 옛 목록이 되살리지 않게)
   // 이 페이지에서 계정에 올린 결과: bkRes = cid → true / false(바뀐 것 없음) / "stale"(다른 기기 것과 달라서 안 올림) / "dead"(계정에서 지운 것) / "fail", bkIn = 계정에 있는 게 확인된 것
   const bkRes = new Map(), bkIn = new Set();
-  try { const s = JSON.parse(localStorage.getItem("coc-home-v1") || "{}"); if (s.ed === "6" || s.ed === "7") ed = s.ed; } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem("coc-home-v1") || "{}"); if (s.ed === "6" || s.ed === "7" || s.ed === "lost") ed = s.ed; } catch (e) {}
   const str = v => (typeof v === "string" ? v : v == null ? "" : String(v));
   const readBook = s => { try { const b = JSON.parse(localStorage.getItem(s.key) || "null"); return b && b.chars && typeof b.chars === "object" ? b : null; } catch (e) { return null; } };
   const item = (s, id, c) => {
@@ -1572,14 +1576,17 @@ window.CocLive = (() => {
     $("n-all").textContent = all.length;
     $("n-6").textContent = all.filter(x => x.s.ed === "6").length;
     $("n-7").textContent = all.filter(x => x.s.ed === "7").length;
+    $("n-lost").textContent = all.filter(x => x.lost).length;
     document.querySelectorAll("#seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.ed === ed ? "true" : "false"));
     const k = q.trim().toLowerCase();
-    const list = all.filter(x => (!ed || x.s.ed === ed) && (!k || [x.name, x.job, x.player, x.lost ? "로스트" : "", ...x.scen].some(t => t.toLowerCase().includes(k))));
+    const list = all.filter(x => (!ed || (ed === "lost" ? x.lost : x.s.ed === ed)) && (!k || [x.name, x.job, x.player, x.lost ? "로스트" : "", ...x.scen].some(t => t.toLowerCase().includes(k))));
     if (eye) eye.disconnect();
-    $("grid").replaceChildren(...list.map(card));
+    // 로스트한 캐릭터는 맨 아래에 모음(2026-12-31 사용자 요청). 「로스트」 칸에서는 판과 상관없이 전부라 나눌 것이 없음
+    const on = list.filter(x => !x.lost), gone = list.filter(x => x.lost);
+    $("grid").replaceChildren(...on.map(card), ...(on.length && gone.length ? [Object.assign(document.createElement("div"), { className: "goneline", textContent: "로스트 " + gone.length })] : []), ...gone.map(card));
     const empty = $("empty");
     empty.hidden = list.length > 0;
-    empty.textContent = all.length ? "찾는 캐릭터가 없어요." : "아직 캐릭터가 없어요. 위의 「6판 새 캐릭터」·「7판 새 캐릭터」로 만들어 보세요.";
+    empty.textContent = ed === "lost" && !k ? "로스트한 캐릭터가 없어요." : all.length ? "찾는 캐릭터가 없어요." : "아직 캐릭터가 없어요. 위의 「6판 새 캐릭터」·「7판 새 캐릭터」로 만들어 보세요.";
     paintAcct(all);
     paintTables();
     paintNote(all);
@@ -1937,7 +1944,7 @@ window.CocLive = (() => {
   const vp = document.querySelector('meta[name="viewport"]');
   if (vp && uaIOS && /Version\/\d.*Safari\//.test(UA)) vp.content += ", maximum-scale=1";
   if (LIVE) window.ktOpenChar = (e, id) => { LIVE.winName(); location.href = "s" + (e === "6" ? "6" : "7") + ".html#open." + encodeURIComponent(id); return true; }; // 플레이어 보드가 부름(live.js toOpener)
-  if (LIVE) LIVE.helpButton(document.querySelector("header .acts"), () => (ed || ["7", "6"].find(e => { const b = readBook(SRC.find(x => x.ed === e)); return b && Object.keys(b.chars).length; }) || "7") + ".dice");
+  if (LIVE) LIVE.helpButton(document.querySelector("header .acts"), () => ((ed !== "lost" && ed) || ["7", "6"].find(e => { const b = readBook(SRC.find(x => x.ed === e)); return b && Object.keys(b.chars).length; }) || "7") + ".dice");
   paint();
 })();
 </script>
