@@ -507,6 +507,12 @@ html.viewmode #points, html.viewmode #ptFloat, html.viewmode #histBox { display:
 .kp-bg details p { margin-top: 4px; }
 .kp-none { font-size: 13.5px; color: var(--muted); }
 .kp-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.kp-wait { margin: 0; border: 1.5px dashed var(--accent); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
+.kp-wait b { color: var(--accent); }
+.sh-list { display: grid; gap: 2px; margin: 0 0 10px; }
+.sh-list label { display: flex; gap: 8px; align-items: center; padding: 6px 0; cursor: pointer; }
+.sh-list input { flex: none; }
+#shNewBox { margin-bottom: 16px; }
 .kp { cursor: pointer; }
 .kp:hover { border-color: var(--accent); }
 /* 이름 탭: 그 사람 시트 그대로, 보기만(sheet_live.js ksDraw) */
@@ -886,6 +892,7 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
 //   kx/<세션>/<uid>   = true (키퍼가 내보내서 이 세션에 남은 시트가 없는 사람 → 플레이어 보드·세션 로그를 못 읽음. 다시 참가하면 본인이 지움)
 //   g/<세션>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON, q: 최근에 보낸 성장 체크들 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
 //                    + lk 확정 요청, rc ★추천 고침, pt: 같은 세션 다른 사람들 JSON [[캐릭터, 플레이어], …] (「다녀온 시나리오」의 「함께한 사람」 — 세션을 지우거나 플레이어 보드를 꺼도 시트에 이름이 남게)
+//   iv/<초대 번호>    = { t: 세션, title, at, no: true(안 하겠다고 함) } — 공유 링크에 든 번호로 키퍼가 그 시트를 가진 사람을 부름. 번호를 아는 사람(링크를 받은 사람)만 읽고, 적는 건 그 세션 키퍼만
 //   so/<세션>         = true (키퍼가 플레이어 보드를 켬)
 //   s/<세션>/<uid>/<캐릭터 id> = { d: JSON(shareClean 모양: 이름·능력치·상태·기능 포인트·무기·시나리오 제목 — 굴림 기록·소지품은 없음), at }. 배경·메모는 길어서 <캐릭터 id>~1, ~2 … 칸에 나눠 담음(한 칸 12,000자 한도) (so가 true일 때만 그 세션에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
 //   u/<uid>/<캐릭터 id> = { d, u: 사본 버전(늘 커지기만 함), at, app, ih: 그림 표시, lt: 들어가 있는 세션 { t, title, at }, b: 어느 버전 위에 썼는지, w: 올릴 때마다 붙이는 표(누가 올린 것인지 알아보게) }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
@@ -1045,6 +1052,7 @@ window.CocLive = (() => {
   function packFor(t, app, c, kp) {
     const o = plainOf(c), s = secText((c.secrets || {})[t]);
     delete o.secrets;
+    delete o.iv; // 공유 링크의 초대 번호는 키퍼에게 안 보냄
     if (s || (c.notes && "secret" in c.notes)) { o.notes = Object.assign({}, c.notes); if (s) o.notes.secret = s; else delete o.notes.secret; }
     return JSON.stringify(Object.assign({ app, v: 1, c: o }, kp ? { kp: 1 } : {}, s ? { sec: 1 } : {}), strip);
   }
@@ -1516,6 +1524,36 @@ window.CocLive = (() => {
         cb(v && Array.isArray(s) ? { id: String(v.id), at: Number(v.at) || 0, title: String(v.title || ""), skills: s.map(String), lk: v.lk && v.lk.id ? { id: String(v.lk.id), at: Number(v.lk.at) || 0 } : null, rc: liveRc(v.rc), pt: v.pt === undefined ? null : party(v.pt), parts: growQ(v).map(growPart) } : null);
       }, e => onErr && onErr(why(e)));
     }, e => onErr && onErr(why(e)));
+    return () => { dead = true; if (off) off(); };
+  }
+  // ---- 공유 링크로 부르는 초대(2026-12-30 사용자 요청) ----
+  const IV_RE = /^[A-Za-z0-9_-]{20,40}$/;
+  const newInvite = () => rid(22);
+  async function sendInvite(k, t, title) {
+    if (!IV_RE.test(k) || !T_RE.test(t)) throw new Error("bad invite");
+    const { D, db } = await init();
+    await D.set(D.ref(db, "iv/" + k), { t, title: String(title || "").slice(0, 40), at: D.serverTimestamp() });
+  }
+  async function refuseInvite(k) { const { D, db } = await init(); await D.set(D.ref(db, "iv/" + k + "/no"), true); }
+  // 그 세션이 적은 초대일 때만 지움(그 사이 다른 키퍼가 부른 것은 남김)
+  async function dropInvite(k, t) {
+    const { D, db } = await init(), ref = D.ref(db, "iv/" + k), x = (await D.get(ref)).val();
+    if (x && x.t === t) await D.remove(ref);
+  }
+  // cb({ t, title, at, no } | null). 서버에 못 닿았으면 이어질 때 다시
+  function watchInvite(k, cb) {
+    let off = null, dead = false;
+    const go = () => {
+      if (dead) return;
+      init().then(({ D, db }) => {
+        if (dead) return;
+        off = D.onValue(D.ref(db, "iv/" + k), snap => {
+          const x = snap.val();
+          cb(x && T_RE.test(x.t) ? { t: x.t, title: String(x.title || "").slice(0, 40), at: Number(x.at) || 0, no: x.no === true } : null);
+        }, () => {});
+      }, () => addAgain(go));
+    };
+    go();
     return () => { dead = true; if (off) off(); };
   }
   // ---- 세션 로그 공유(2026-12-22 사용자 요청) ----
@@ -2113,7 +2151,7 @@ window.CocLive = (() => {
   document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
-  return { sched, held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, setLost, watchLost, dropTable, isClosed, watchTable, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { sched, held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, setLost, watchLost, dropTable, isClosed, watchTable, IV_RE, newInvite, sendInvite, refuseInvite, dropInvite, watchInvite, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, uploaded, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
@@ -2377,6 +2415,7 @@ window.CocLive = (() => {
   function cleanChar(o) {
     if (!okId(o.id)) o.id = "x" + cyrb53(String(o.id));
     ["createdAt", "updatedAt"].forEach(k => { if (!Number.isFinite(o[k])) o[k] = 0; });
+    if (o.iv !== undefined && !(isObj(o.iv) && typeof o.iv.k === "string" && /^[A-Za-z0-9_-]{20,40}$/.test(o.iv.k) && Number.isFinite(o.iv.at))) delete o.iv; // 공유 링크의 초대 번호(sheet_live.js)
     if (o.locked && !Number.isFinite(o.locked.at)) o.locked.at = 0;
     if (o.prevRoll !== undefined) o.prevRoll = isObj(o.prevRoll) ? cleanRoll(Object.assign({}, o.prevRoll)) : null;
     o.ehist = o.ehist.filter(e => isObj(e.dice) && (e.key == null || ROLL_ROWS.some(r => r.key === e.key))).map(cleanDice);
@@ -4087,11 +4126,11 @@ window.CocLive = (() => {
   // 메이킹 링크 표시(mk)는 「이 링크로 만든 내 시트」라는 뜻이고 세션에 들어가는 코드도 들어 있음 → 파일엔 안 담고, 받은 파일에 있어도 뗌.
   // 남겨 두면 친구 시트를 열어 본 브라우저에서 같은 링크를 누를 때 친구 시트를 「내 시트」로 알고 세션에 올렸음(2026-12-22)
   // 은닉 메모도 캐릭터 칸에선 빼고 파일에 따로 묶어 넣음(sheet_live.js secSeal)
-  const fileCopy = c => { const x = copyOf(c); delete x.mk; delete x.secrets; if (x.notes) delete x.notes.secret; return x; };
+  const fileCopy = c => { const x = copyOf(c); delete x.mk; delete x.iv; delete x.secrets; if (x.notes) delete x.notes.secret; return x; };
   // 파일·보드에서 이 브라우저로 들여오기. 같은 번호가 없으면 그 번호로(백업 되살리기), 있으면 새 번호로(사본 — 그 세션에서 받은 표시들도 뗌)
   function takeIn(c) {
     delete c.mk;
-    if (!c.id || book.chars[c.id]) { c.id = uid(); ["recId", "growLogs", "lkSkip"].forEach(k => { delete c[k]; }); }
+    if (!c.id || book.chars[c.id]) { c.id = uid(); ["recId", "growLogs", "lkSkip", "iv"].forEach(k => { delete c[k]; }); }
     book.chars[c.id] = c;
     book.order.push(c.id);
     return c;
@@ -4625,11 +4664,12 @@ window.CocLive = (() => {
     catch (e) { saveErrAt = Date.now(); setStatus("키퍼 보드를 이 브라우저에 저장하지 못했어요(저장 공간이 부족할 수 있어요).", true); }
   }
   // boardView(sheet_live.js): 실시간 세션 코드 · BOARD_LIST = 세션 목록 · BOARD_FILES = 모아 둔 파일 · "" = 아직 못 정함(세션이 없음)
-  const boardChars = () => (boardView === BOARD_FILES ? board.map(e => ({ e, c: e.char })) : liveBoardRows());
+  const boardChars = () => (boardView === BOARD_FILES ? board.map(e => ({ e, c: e.char })) : liveBoardRows().concat(waitRows())); // waitRows = 공유 링크로 올렸고 아직 참가 전인 캐릭터
   let boardTab = "cards"; // cards = 전원(사람별 카드, 첫 화면), 그 밖 = 그 사람 시트(줄의 key)
   let boardWant = null; // 새로 고침한 뒤 다시 열 사람(실시간 세션은 시트가 조금 늦게 들어와서 잠깐 기다림)
   function removeFromBoard(e, c) {
     if (e.src === "live") { liveRemoveRow(e, c); return; }
+    if (e.src === "wait") { waitDrop(e, c); return; }
     board = board.filter(x => x !== e);
     if (boardTab === e.key) boardTab = "cards";
     saveBoard();
@@ -4652,7 +4692,8 @@ window.CocLive = (() => {
       ...rows.map(({ e, c }) => mk(e.key, c.mode, b => {
         b.append(c.prof.name || "이름 없음");
         if (c.prof.player) b.appendChild(Object.assign(document.createElement("small"), { textContent: "(" + c.prof.player + ")" }));
-        if (!verify(c).ok) b.appendChild(mkSpan("warn", "⚠"));
+        if (e.src === "wait") b.appendChild(Object.assign(document.createElement("small"), { textContent: "참가 전" }));
+        if (e.src === "wait" ? e.bad : !verify(c).ok) b.appendChild(mkSpan("warn", "⚠"));
       })));
   }
   function paintBoard() {
@@ -4673,7 +4714,7 @@ window.CocLive = (() => {
   // 보드 줄이 이 브라우저에서 세션에 올린 시트(KPC 등)면 그 번호
   const boardOwn = e => (e.src === "live" && book.chars[e.cid] && liveMap[e.cid] ? e.cid : "");
   // 세션에 올라온 남의 시트엔 「시트로 열기」를 안 둠 — 가져온 사본은 고쳐도 그 세션에 안 올라가서 헷갈렸음. 볼 땐 이름 탭(2026-12-22)
-  const boardCanOpen = e => e.src !== "live" || !!boardOwn(e);
+  const boardCanOpen = e => e.src === "file" || !!boardOwn(e);
   function openFromBoard(e, c) {
     // 내 시트면 원본을 엶(전엔 누를 때마다 사본이 하나씩 늘고, 고쳐도 보드에 안 나왔음). 파일도 이 브라우저 것과 내용이 같으면 원본
     const own = boardOwn(e) || (e.src === "file" && c.id && book.chars[c.id] && sameChar(book.chars[c.id], c) ? c.id : "");
@@ -4820,7 +4861,7 @@ window.CocLive = (() => {
   }
   // 링크엔 이미지·굴림 기록·키퍼 추천 표시를 빼서 짧게(몇 회째 채택인지는 남음). 검증은 보낼 때 해서 같이 담고, 서명으로 변조 경고
   // 링크는 세션 밖(다른 방·SNS)에도 퍼지니, 그 세션에 들어갈 수 있는 메이킹 링크(mk)와 세션에서 받은 표시들은 뺌(2026-12-22)
-  const SHARE_DROP = ["mk", "recId", "growLogs", "lkSkip", "prevRoll", "secrets"]; // secrets = 은닉 메모
+  const SHARE_DROP = ["mk", "iv", "recId", "growLogs", "lkSkip", "prevRoll", "secrets"]; // secrets = 은닉 메모
   function shareCopy(c) {
     const x = copyOf(c);
     SHARE_DROP.forEach(k => { delete x[k]; });
@@ -4837,6 +4878,7 @@ window.CocLive = (() => {
   async function packShare(c) {
     const o = { app: SHARE_APP, v: 3, ok: verify(c).ok, c: shareCopy(c) };
     o.sig = shareSig(o);
+    if (LIVE && c.iv) { o.iv = c.iv.k; o.ia = c.iv.at; }
     const raw = new TextEncoder().encode(JSON.stringify(o));
     if (window.CompressionStream) return "1" + b64u(await zip(raw, true));
     return "0" + b64u(raw);
@@ -4849,10 +4891,11 @@ window.CocLive = (() => {
   $("shareLink").addEventListener("click", async () => {
     if (!C || busy) return;
     try {
+      ivStamp(C);
       const url = liveSheetBase() + "#share." + (await packShare(C));
       const ed = SHARE_APP === "coc7-chara-sheet" ? "7판" : "6판";
       const text = "[CoC " + ed + " 캐릭터 시트] 링크를 열면 보기 전용으로 볼 수 있어요\n" + url;
-      copyText(text, "공유 링크를 복사했어요. 받은 사람은 보기 전용으로 봐요." + (text.length > 2000 ? " ⚠ 2,000자가 넘어서 디스코드엔 안 붙을 수 있어요(배경 글을 줄이면 짧아져요)." : ""));
+      copyText(text, "공유 링크를 복사했어요. 받은 사람은 보기 전용으로 봐요." + (LIVE ? " 키퍼가 키퍼 보드에 올리면 여기에 참가할지 묻는 창이 떠요." : "") + (text.length > 2000 ? " ⚠ 2,000자가 넘어서 디스코드엔 안 붙을 수 있어요(배경 글을 줄이면 짧아져요)." : ""));
     } catch (e) { setStatus("공유 링크를 만들지 못했어요. 다시 눌러 주세요.", true); }
   });
 
@@ -4895,15 +4938,17 @@ window.CocLive = (() => {
     const obj = await readShare(m[1]);
     if (typeof obj === "string") { setStatus(obj, true); return; }
     showShared(obj);
+    shareAsk(obj);
   }
   function showShared(obj) {
-    const sigOk = obj.sig === shareSig(obj);
+    const sigOk = obj.sigOk = obj.sig === shareSig(obj);
     // 굴림 기록은 링크에 없으니 검증 표시는 「보낼 때 검증」 결과 + 링크 서명으로 (verify가 viewOk를 돌려줌)
     showView(obj.c, {
       ok: !!obj.ok && sigOk, invonly: true, file: "-공유-",
       bad: sigOk ? "⚠ 보낸 시트가 검증에 실패했어요" : "⚠ 링크 내용이 바뀌었어요(서명이 안 맞음)",
       sub: " · 링크로 받은 시트(보기 전용)", noImg: "이미지는 링크에 안 담겨요",
       back: ["내 시트로 돌아가기", () => { location.hash = ""; location.reload(); }],
+      up: LIVE ? ["키퍼 보드에 올리기", () => shareUp(obj)] : null,
       note: "링크로 받은 시트예요 — 보기 전용이라 고칠 수 없어요(내 시트는 그대로예요)." +
         (sigOk ? (obj.ok ? " 보낼 때 검증 통과." : "") : " ⚠ 링크 내용이 바뀌었어요 — 원래 시트와 다를 수 있어요."),
     });
@@ -4937,6 +4982,7 @@ window.CocLive = (() => {
     const bar = document.createElement("div");
     bar.className = "sharebar";
     const btn = (label, fn, pressed) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; if (pressed != null) b.setAttribute("aria-pressed", pressed ? "true" : "false"); b.addEventListener("click", () => fn(b)); bar.appendChild(b); return b; };
+    if (o.up) btn(o.up[0], o.up[1]).classList.add("primary");
     btn("투자한 기능만 보기", b => { const on = document.documentElement.classList.toggle("invonly"); b.setAttribute("aria-pressed", on ? "true" : "false"); }, !!o.invonly);
     btn("코코포리아 말 (전체)", () => copyText(ccfolia(true), "코코포리아 말(전체)을 복사했어요. 코코포리아 룸에서 Ctrl+V 하면 말이 생겨요."));
     btn("코코포리아 말 (간이)", () => copyText(ccfolia(false), "코코포리아 말(간이)을 복사했어요."));
@@ -5807,6 +5853,244 @@ window.CocLive = (() => {
     if (!(await askConfirm("일정도 신청할까요?", "키퍼가 " + (v.title ? "「" + v.title + "」 " : "이 세션 ") + "날짜를 잡고 있어요(" + x.text + "). 티알 스케줄러에서 「신청하기」만 누르면 돼요 — 처음이면 구글 로그인을 한 번 해요.", "신청하러 가기", false, "나중에"))) return;
     if (!LIVE.sched.open(LIVE.sched.url(x))) setStatus("새 창이 막혔어요 — 맨 위의 「📅 일정 신청하기」를 눌러 주세요.", true);
   }
+  // ===== 공유 링크로 받은 캐릭터를 키퍼 보드에(2026-12-30 사용자 요청) =====
+  // 링크엔 캐릭터마다 하나인 초대 번호(c.iv.k)와 링크를 만든 때(ia)가 들어 있음. 키퍼가 세션을 고르면 iv/<번호>에 세션을 적고, 그 시트를 가진 사람에게 참가할지 물어봄.
+  // 참가하면 초대 링크로 들어온 것과 똑같음. 그때까지 키퍼 보드엔 링크에 담긴 모습을 「참가 전」으로 보여 줌(이 브라우저에만 적어 둠 — WAIT_KEY)
+  const WAIT_KEY = "coc-live-wait-v1", IVNO_KEY = "coc-live-ivno-v1", WAIT_HI = "coc-wait-hi", IV_MS = 90 * 864e5; // 마지막으로 공유한 지 90일이 지나면 그 시트는 초대를 안 기다림(서버 연결을 아끼려고)
+  const ivGood = x => !!(LIVE && x && LIVE.IV_RE.test(x.k || "") && Date.now() - (Number(x.at) || 0) < IV_MS);
+  function ivStamp(c) {
+    if (!LIVE || !c || (ivGood(c.iv) && Date.now() - c.iv.at < 864e5)) return;
+    c.iv = { k: c.iv && LIVE.IV_RE.test(c.iv.k || "") ? c.iv.k : LIVE.newInvite(), at: Date.now() };
+    c.updatedAt = Date.now();
+    saveNow();
+    ivWatchAll();
+  }
+  // ---- 키퍼 쪽: 링크를 열었을 때 ----
+  const ivOf = o => (o && ivGood({ k: o.iv, at: o.ia }) ? o.iv : "");
+  const ivNo = () => { try { const x = JSON.parse(localStorage.getItem(IVNO_KEY) || "[]"); return Array.isArray(x) ? x : []; } catch (e) { return []; } };
+  const ivMark = o => { const m = o.iv + "." + o.ia; try { localStorage.setItem(IVNO_KEY, JSON.stringify(ivNo().filter(x => x !== m).concat(m).slice(-60))); } catch (e) {} };
+  // 링크마다 한 번만 물어봄. 내 캐릭터의 링크를 내가 열어 본 것이면 안 물어봄(단추는 늘 있음)
+  function shareAsk(o) { if (ivOf(o) && !ivNo().includes(o.iv + "." + o.ia) && !(C && book.chars[C.id])) shareUp(o); }
+  function shareUp(o) {
+    const k = ivOf(o), nm = "「" + (C.prof.name || "이름 없음") + "」", own = book.chars[C.id];
+    if (!k && !own) { mkAsk("새 공유 링크가 필요해요", "예전에 만든 링크라서 키퍼 보드에 올릴 수 없어요. 플레이어에게 「링크로 공유」를 다시 눌러 새 링크를 보내 달라고 해 주세요.", "알겠어요"); return; }
+    loadLiveTables();
+    const acts = liveActs(), when = x => Math.max(x.at, (acts[x.t] || {}).at || 0);
+    const tbs = liveTables.filter(x => (!x.ed || x.ed === liveED) && liveShutOf(x.t) !== true).sort((a, b) => when(b) - when(a)).slice(0, 12);
+    let d = $("shDlg");
+    if (!d) {
+      d = document.createElement("dialog");
+      d.className = "dlg";
+      d.id = "shDlg";
+      d.setAttribute("aria-labelledby", "shTitle");
+      d.innerHTML = '<h2 id="shTitle"></h2><p id="shBody"></p><div class="sh-list" id="shList"></div><div class="field" id="shNewBox"><label for="shName">새 세션 이름</label><input class="fi" id="shName" maxlength="40" autocomplete="off" placeholder="예: 시나리오 제목"></div>' +
+        '<p class="dlg-err" id="shErr" hidden></p><div class="dlg-actions"><button type="button" class="btn" id="shNo">그냥 보기</button><button type="button" class="btn primary" id="shOk">키퍼 보드에 올리기</button></div>';
+      document.body.appendChild(d);
+    }
+    $("shTitle").textContent = nm + "을(를) 키퍼 보드에 올릴까요?";
+    $("shBody").textContent = own ? "이 브라우저에 있는 내 캐릭터예요. 고른 세션의 키퍼 보드에 바로 올려요." : "올리면 플레이어 시트에 참가할지 묻는 창이 떠요. 플레이어가 「참가」를 누르면 그때부터 실시간으로 이어져요.";
+    const box = $("shList"), err = t => { $("shErr").textContent = t; $("shErr").hidden = !t; };
+    const row = (v, text) => { const l = document.createElement("label"), i = Object.assign(document.createElement("input"), { type: "radio", name: "shPick", value: v }); l.append(i, document.createTextNode(text)); return l; };
+    box.replaceChildren(...(tbs.length ? tbs.map(x => row(x.t, liveTitle(x))).concat(row("", "새 세션 만들기")) : []));
+    if (tbs.length) box.querySelector("input").checked = true;
+    const pick = () => { const i = box.querySelector("input:checked"); return i ? i.value : ""; }, sync = () => { $("shNewBox").hidden = !!pick(); err(""); };
+    box.onchange = () => { sync(); if (!pick()) $("shName").focus(); };
+    $("shName").value = "";
+    sync();
+    let made = null, run = false;
+    // 다른 기기나 플레이어가 종료한 세션은 이 브라우저가 아직 모를 수 있음 → 물어보고 목록에서 뺌
+    tbs.filter(x => liveShutOf(x.t) !== false || !(x.t in liveShut)).forEach(x => LIVE.isClosed(x.t).then(shut => {
+      const i = shut && !run && d.open ? [...box.querySelectorAll("input")].find(y => y.value === x.t) : null;
+      if (!i) return;
+      liveActSet(x.t, { x: true });
+      const on = i.checked;
+      i.closest("label").remove();
+      if (box.querySelectorAll("input").length === 1) box.replaceChildren(); // 남은 게 「새 세션 만들기」뿐
+      else if (on) box.querySelector("input").checked = true;
+      sync();
+    }, () => {}));
+    const done = () => { ["shNo", "shOk"].forEach(id => { $(id).onclick = null; }); d.oncancel = null; if (d.open) d.close(); };
+    const no = () => { if (run) return; if (k) ivMark(o); done(); };
+    $("shNo").onclick = no;
+    dlgX(d, no);
+    d.oncancel = e => { e.preventDefault(); no(); };
+    $("shName").onkeydown = e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $("shOk").click(); } };
+    $("shOk").onclick = async () => {
+      if (run) return;
+      const t = pick(), title = $("shName").value.trim();
+      if (!t && !title) { err("새 세션 이름을 적어 주세요."); $("shName").focus(); return; }
+      run = true;
+      err("");
+      $("shOk").disabled = $("shNo").disabled = true;
+      $("shOk").textContent = "올리는 중…";
+      let tb = liveTables.find(x => x.t === t), put = false;
+      try {
+        if (tb && (await LIVE.isClosed(tb.t))) throw new Error("SHUT");
+        if (!tb) {
+          // 만들었는데 그 뒤가 실패해서 다시 누른 것이면 그 세션을 이어 씀
+          tb = made || (made = Object.assign(await LIVE.createTable(), { title, at: Date.now(), ed: liveED, tat: 0 }));
+          tb.title = title;
+          loadLiveTables();
+          if (!liveTables.some(x => x.t === tb.t)) liveTables.push(tb); else liveTables.find(x => x.t === tb.t).title = title;
+          saveLiveTables();
+        }
+        if (own) { if (liveMap[own.id] && liveMap[own.id].t !== tb.t) delete liveSent[own.id]; liveConnect(own, tb.t, tb.title); }
+        else {
+          put = waitPut(tb.t, { iv: k, cid: C.id, at: Date.now(), bad: viewOk ? "" : o.sigOk ? "보낸 시트가 검증에 실패했어요" : "링크 내용이 바뀌었어요", c: o.c });
+          if (!put) throw new Error("STORE_FULL");
+          await LIVE.joinKeeper(tb.t, tb.k); // 이 브라우저가 아직 그 세션 키퍼로 안 올라가 있을 수 있음(다른 기기에서 만든 세션)
+          await LIVE.sendInvite(k, tb.t, tb.title);
+        }
+        try { sessionStorage.setItem(WAIT_HI, JSON.stringify({ t: tb.t, cid: C.id, nm, own: !!own })); } catch (e) {}
+      } catch (e) {
+        if (put) waitCut(tb.t, C.id);
+        run = false;
+        $("shOk").disabled = $("shNo").disabled = false;
+        $("shOk").textContent = "키퍼 보드에 올리기";
+        err(e && e.message === "SHUT" ? "종료한 세션이에요. 다른 세션을 고르거나 새로 만들어 주세요." : "올리지 못했어요 — " + LIVE.why(e));
+        return;
+      }
+      if (k) ivMark(o);
+      done();
+      location.hash = liveBoardSeg(tb); // 주소가 바뀌면 새로 열려서 그 세션 키퍼 보드가 뜸
+    };
+    $("shOk").disabled = $("shNo").disabled = false;
+    $("shOk").textContent = "키퍼 보드에 올리기";
+    d.showModal();
+    if (tbs.length) $("shOk").focus(); else $("shName").focus();
+  }
+  // ---- 키퍼 쪽: 「참가 전」 목록 { 세션: [{ iv, cid, at, bad, c }] } ----
+  var waitMem = null, waitSt = {}; // waitSt: 초대 번호 → { off, v, at: 초대가 안 보이기 시작한 때 }
+  function waitAll() {
+    if (!waitMem) { try { waitMem = JSON.parse(localStorage.getItem(WAIT_KEY) || "{}") || {}; } catch (e) { waitMem = {}; } if (typeof waitMem !== "object" || Array.isArray(waitMem)) waitMem = {}; }
+    return waitMem;
+  }
+  window.addEventListener("storage", e => { if (e.key === WAIT_KEY) { waitMem = null; liveRepaint(); } });
+  const waitOf = t => (Array.isArray(waitAll()[t]) ? waitAll()[t] : []).filter(w => w && w.c && w.cid && LIVE && LIVE.IV_RE.test(w.iv || ""));
+  const waitSave = () => LIVE.put(WAIT_KEY, JSON.stringify(waitMem, (k, v) => (k === "_n" ? undefined : v)));
+  function waitCut(t, cid) {
+    const all = waitAll();
+    waitOf(t).filter(w => w.cid === cid).forEach(w => { if (waitSt[w.iv]) { waitSt[w.iv].off(); delete waitSt[w.iv]; } });
+    all[t] = waitOf(t).filter(w => w.cid !== cid);
+    if (!all[t].length) delete all[t];
+    waitSave();
+  }
+  // 같은 캐릭터의 새 링크면 새 내용으로 바뀜
+  function waitPut(t, w) {
+    waitMem = null;
+    const all = waitAll();
+    all[t] = waitOf(t).filter(x => x.cid !== w.cid).concat(w).slice(-12);
+    if (waitSave()) return true;
+    waitMem = null;
+    return false;
+  }
+  function waitRows() {
+    const t = boardView, r = LIVE && !liveSync && liveTables.some(x => x.t === t) ? liveRows[t] : null;
+    if (!r || r.locked || (r.loading && !r.err)) return []; // 불러오는 중엔 이미 참가한 사람이 잠깐 「참가 전」으로 보이지 않게
+    const have = new Set(r.rows.map(x => x.e.cid));
+    return waitOf(t).filter(w => !have.has(w.cid)).map(w => {
+      let s = waitSt[w.iv];
+      if (!s) {
+        s = waitSt[w.iv] = { v: null, at: 0, off: () => {} };
+        s.off = LIVE.watchInvite(w.iv, v => {
+          s.v = v;
+          // 참가하면 초대가 지워지고 곧 진짜 시트가 옴 — 그 사이를 「초대가 없어졌다」고 하지 않게 조금 기다림
+          if (v && v.t === t) s.at = 0; else { s.at = s.at || Date.now(); setTimeout(liveRepaint, 15200); }
+          liveRepaint();
+        });
+      }
+      if (!w._n) { try { w._n = normalize(copyOf(w.c)); } catch (e) { w._n = blankChar("each"); } }
+      return { e: { key: "W:" + t + ":" + w.cid, src: "wait", t, cid: w.cid, iv: w.iv, at: w.at, bad: String(w.bad || ""), no: s.v && s.v.t === t && s.v.no ? "no" : s.at && Date.now() - s.at > 15000 ? "gone" : "" }, c: w._n };
+    });
+  }
+  function waitNote(e) {
+    const p = kpEl("p", "kp-wait");
+    p.append(kpEl("b", "", e.no === "no" ? "참가하지 않겠다고 했어요" : "아직 참가 전"), e.no === "no" ? " — 잘못 눌렀다고 하면 「다시 초대하기」를 눌러 주세요." : e.no === "gone" ? " — 보낸 초대가 없어졌어요. 「다시 초대하기」를 눌러 주세요." : " — 플레이어가 시트를 열면 참가할지 물어봐요. 지금 보이는 건 링크를 만들 때의 모습이에요.");
+    return p;
+  }
+  function waitAgain(e, c) {
+    const tb = liveTables.find(x => x.t === e.t);
+    if (!tb || busy) return;
+    LIVE.sendInvite(e.iv, tb.t, tb.title).then(() => setStatus("「" + (c.prof.name || "이름 없음") + "」에게 다시 초대를 보냈어요. 플레이어가 시트를 열면 참가할지 물어봐요."), err => setStatus("초대를 보내지 못했어요 — " + LIVE.why(err), true));
+  }
+  async function waitDrop(e, c) {
+    if (busy || !(await askConfirm("「" + (c.prof.name || "이름 없음") + "」을(를) 보드에서 뺄까요?", "플레이어에게 보낸 초대도 취소돼요. 공유 링크를 다시 열면 또 올릴 수 있어요.", "빼기"))) return;
+    waitCut(e.t, e.cid);
+    if (boardTab === e.key) boardTab = "cards";
+    paintBoard();
+    LIVE.dropInvite(e.iv, e.t).then(() => setStatus("보드에서 뺐어요."), err => setStatus("보드에서는 뺐는데 보낸 초대는 취소하지 못했어요 — " + LIVE.why(err), true));
+  }
+  function waitClear(t) { waitOf(t).forEach(w => { waitCut(t, w.cid); LIVE.dropInvite(w.iv, t).catch(() => {}); }); }
+  // 진짜 시트가 올라왔으면 「참가 전」 줄을 치움. 그 사람 시트를 보던 중이면 진짜 시트로 이어서 보여 줌
+  function waitDone(t, rows) {
+    if (!LIVE || liveSync) return;
+    rows.forEach(x => {
+      const w = waitOf(t).find(y => y.cid === x.e.cid);
+      if (!w) return;
+      const seen = !!waitSt[w.iv]; // 「참가 전」 줄이 한 번이라도 나왔으면 방금 참가한 것, 아니면 올리기 전부터 있던 사람
+      waitCut(t, w.cid);
+      LIVE.dropInvite(w.iv, t).catch(() => {});
+      if (boardTab === "W:" + t + ":" + w.cid) boardTab = x.e.key;
+      if (boardOpen && boardView === t) setStatus("「" + (x.c.prof.name || "이름 없음") + "」" + (seen ? "이(가) 참가했어요. 이제 고치면 여기에 바로 보여요." : "은(는) 이미 이 세션에 참가해 있어요."));
+    });
+  }
+  function waitHello(t) {
+    let x = null;
+    try { x = JSON.parse(sessionStorage.getItem(WAIT_HI) || "null"); sessionStorage.removeItem(WAIT_HI); } catch (e) {}
+    if (!x || x.t !== t) return;
+    setStatus(String(x.nm).slice(0, 80) + (x.own ? "을(를) 이 세션에 올렸어요." : "을(를) 올렸어요. 플레이어가 시트를 열면 참가할지 물어봐요."));
+  }
+  // ---- 플레이어 쪽: 내가 공유한 시트에 온 초대 ----
+  var ivOn = {}, ivAsking = "", ivLater = new Set(); // ivOn: 초대 번호 → { id: 캐릭터, v, off } · ivLater: 창을 닫은 초대(이 페이지를 다시 열 때까지 안 물음)
+  function ivWatchAll() {
+    if (!LIVE || viewMode || liveSync || bookOff) return;
+    const want = {};
+    book.order.forEach(id => { const c = book.chars[id]; if (c && ivGood(c.iv)) want[c.iv.k] = id; });
+    Object.keys(ivOn).forEach(k => { if (!want[k]) { ivOn[k].off(); delete ivOn[k]; } });
+    Object.keys(want).forEach(k => {
+      if (ivOn[k]) { ivOn[k].id = want[k]; return; }
+      const r = ivOn[k] = { id: want[k], v: null, off: () => {} };
+      r.off = LIVE.watchInvite(k, v => {
+        r.v = v;
+        if (ivAsking === k && (!v || v.no) && mkAskEnd) { mkAskEnd(null); return; } // 다른 창에서 답했거나 키퍼가 취소함
+        if (v && !v.no) ivAsk(k);
+      });
+    });
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") ivWatchAll(); });
+  async function ivAsk(k) {
+    const r = ivOn[k], v = r && r.v, c = r && book.chars[r.id];
+    if (!v || v.no || !c || ivAsking === k || ivLater.has(k + v.t + v.at)) return;
+    const was = liveOf(c.id);
+    if (was && was.t === v.t) { LIVE.dropInvite(k, v.t).catch(() => {}); return; } // 이미 그 세션에 있음
+    // 다른 창을 보고 있거나 굴리는 중이면 끝난 뒤에
+    if (ivAsking || busy || rolling.size || document.querySelector("dialog[open]")) { clearTimeout(r.w); r.w = setTimeout(() => { if (ivOn[k] === r) ivAsk(k); }, 1200); return; }
+    ivAsking = k;
+    let a = null;
+    const same = () => ivOn[k] === r && r.v && !r.v.no && r.v.t === v.t && book.chars[r.id];
+    try {
+      if (await mkClosed(v.t)) { LIVE.dropInvite(k, v.t).catch(() => {}); return; } // 끝난 세션의 초대
+      if (!same() || document.querySelector("dialog[open]")) { r.w = setTimeout(() => { if (ivOn[k] === r) ivAsk(k); }, 1200); return; }
+      const nm = "「" + (c.prof.name || "이름 없음") + "」";
+      a = await mkAsk((v.title ? "「" + v.title + "」 " : "") + "세션에 참가할까요?", "공유 링크를 받은 키퍼가 " + nm + "을(를) 초대했어요. 참가하면 키퍼가 이 시트를 실시간으로 볼 수 있어요." +
+        (was ? " 지금은 「" + (was.title || "다른 세션") + "」 세션에 연결돼 있어요 — 참가하면 이 세션으로 옮기고, 그 보드엔 지금까지의 모습이 남아요." : ""), "참가", "안 할래요");
+      if (!same()) return; // 다른 창에서 답했거나 키퍼가 취소함
+      if (a === null) { ivLater.add(k + v.t + v.at); setStatus("아직 참가하지 않았어요 — 이 페이지를 새로 고침하면 다시 물어봐요."); return; }
+      if (a === "no") { LIVE.refuseInvite(k).catch(e => setStatus("답을 보내지 못했어요 — " + LIVE.why(e), true)); setStatus("참가하지 않았어요. 시트는 그대로예요."); return; }
+      if (await mkClosed(v.t)) { mkFail("세션이 끝났어요", mkClosedText(v.title)); return; }
+    } finally { ivAsking = ""; }
+    if (a !== "ok" || !book.chars[r.id] || busy) return;
+    const id = r.id, x = book.chars[id];
+    if (boardOpen) setBoard(false);
+    if (!C || C.id !== id) openChar(id);
+    if (liveMap[id] && liveMap[id].t !== v.t) delete liveSent[id];
+    if (!liveConnect(x, v.t, v.title)) return;
+    saveNow();
+    refresh();
+    LIVE.dropInvite(k, v.t).catch(() => {});
+    setStatus("「" + (x.prof.name || "이름 없음") + "」(으)로 " + (v.title ? "「" + v.title + "」에 " : "") + "참가했어요. 고치면 키퍼 보드에 바로 보여요." + (was ? " 「" + (was.title || "이전 세션") + "」 키퍼 보드엔 지금까지의 모습이 남아요." : ""));
+    schedAsk();
+  }
   var liveBoxAt = 0;
   function paintLive() {
     if (ksDrawing) return; // 남의 시트를 그리는 중(내 시트의 연결·은닉 메모는 그대로)
@@ -6010,10 +6294,10 @@ window.CocLive = (() => {
     return b;
   }
   function kpCard(e, c) {
-    const x = liveShareData(c), bad = ksWhy(c), sec = String((c.notes || {}).secret || "").trim(), items = String((c.notes || {}).items || "").trim(), own = boardCanOpen(e);
+    const hold = e.src === "wait", x = liveShareData(c), bad = hold ? e.bad : ksWhy(c), sec = String((c.notes || {}).secret || "").trim(), items = String((c.notes || {}).items || "").trim(), own = boardCanOpen(e);
     const cells = swapRows(), typed = cells.filter(r => c.ab[r.key].v != null && !c.ab[r.key].dice).length, rolls = c.mode === "all" ? c.roll.count : c.ehist.length;
     const late = liveED === "7" && c.locked && ageBand(c) && lockLeft(c) ? " · 나이 보정 남음" : ""; // 능력치가 더 바뀔 수 있음
-    const lost = kpLost(e, c), sig = JSON.stringify([x, sec, items, c.mode, !!c.locked, late, bad, own, typed, rolls, lost]), old = kpCards.get(e.key);
+    const lost = kpLost(e, c), sig = JSON.stringify([x, sec, items, c.mode, !!c.locked, late, bad, own, typed, rolls, lost, hold ? e.no : 0]), old = kpCards.get(e.key);
     if (old && old.sig === sig) return old.node;
     const now = () => boardChars().find(y => y.e.key === e.key) || { e, c }; // 카드에 안 나오는 칸(굴림 기록 등)만 바뀌면 카드를 다시 안 그리니, 누를 때 지금 시트로
     const show = n => (n == null ? "–" : String(n)), hobby = liveED === "6" ? "취미" : "관심";
@@ -6039,6 +6323,7 @@ window.CocLive = (() => {
     if (c.prof.img) top.append(kpPic(c));
     top.append(nm);
     w.append(top);
+    if (hold) w.append(waitNote(e));
     if (sec) {
       const s = kpEl("div", "kp-sec kp-bg");
       s.setAttribute("data-html2canvas-ignore", ""); // 이미지로 저장할 땐 뺌
@@ -6074,6 +6359,8 @@ window.CocLive = (() => {
     const btn = (label, fn) => { const b = kpEl("button", "btn small", label); b.type = "button"; b.addEventListener("click", fn); acts.append(b); };
     btn("시트 보기", one);
     if (own) btn(e.src === "live" ? "고치기" : "시트로 열기", () => { const y = now(); openFromBoard(y.e, y.c); });
+    if (hold && e.no) btn("다시 초대하기", () => waitAgain(e, c));
+    if (hold) btn("보드에서 빼기", () => waitDrop(e, c));
     w.append(acts);
     if (old && old.node.parentNode) old.node.replaceWith(w); // 그 자리에 바꿔 끼움(옆 카드는 안 건드림)
     kpCards.set(e.key, { sig, node: w });
@@ -6116,8 +6403,8 @@ window.CocLive = (() => {
     mb.textContent += sub;
     if (!C.scen.length) $("scenEmpty").textContent = "아직 다녀온 시나리오가 없어요.";
   }
-  function ksDraw(c0, sub) {
-    const real = $("sheet"), box = KS_BLANK.cloneNode(true), c = normalize(copyOf(c0)), why = ksWhy(c), node = kpEl("div", "sheet ksheet");
+  function ksDraw(c0, sub, why0) { // why0: 검증을 여기서 못 하는 시트(공유 링크로 온 것)의 결과
+    const real = $("sheet"), box = KS_BLANK.cloneNode(true), c = normalize(copyOf(c0)), why = why0 == null ? ksWhy(c) : why0, node = kpEl("div", "sheet ksheet");
     const keep = [C, viewOk, animateOk, histKey, swapPainted, [...rolling]], maps = [els, derCells, skillRows].map(m => [m, Object.assign({}, m)]);
     real.replaceWith(box);
     ksDrawing = viewMode = true;
@@ -6149,9 +6436,9 @@ window.CocLive = (() => {
     const box = $("boardOne");
     box.hidden = !x;
     if (!x) { ksOn = null; box.replaceChildren(); return; }
-    const { e, c } = x, own = boardCanOpen(e), sig = JSON.stringify([bookStr(c), e.at, own]), was = ksOn && ksOn.key === e.key ? ksOn : null;
+    const { e, c } = x, own = boardCanOpen(e), sig = JSON.stringify([bookStr(c), e.at, own, e.no || ""]), was = ksOn && ksOn.key === e.key ? ksOn : null;
     if (was && (was.sig === sig || busy)) return; // 이미지로 만드는 중엔 안 바꿈(끝나면 다시 그림)
-    try { ksOn = Object.assign({ key: e.key, sig }, ksDraw(c, boardSrc(e))); }
+    try { ksOn = Object.assign({ key: e.key, sig }, ksDraw(c, boardSrc(e), e.src === "wait" ? e.bad : null)); }
     catch (err) { console.error(err); ksOn = null; box.replaceChildren(mkSpan("empty-hint", "이 시트를 그리지 못했어요. 「전원」에서 카드로 봐 주세요.")); return; }
     if (was) { const open = [...was.node.querySelectorAll("details")].map(d => d.open); ksOn.node.querySelectorAll("details").forEach((d, i) => { if (open[i]) d.open = true; }); }
     const node = ksOn.node, bar = kpEl("div", "ks-bar"), now = () => boardChars().find(y => y.e.key === e.key) || x;
@@ -6475,6 +6762,7 @@ window.CocLive = (() => {
     const last = Math.max(0, ...list.map(x => x.at));
     if (last) liveActSet(t, { at: Math.max(last - (last % 60000), (liveActs()[t] || {}).at || 0) });
     livePublish(t);
+    waitDone(t, rows);
     liveRepaint();
   }
   const liveHeld = el => !!LIVE && LIVE.held(el); // 그 안의 단추를 누르고 있는 중인지(뗀 뒤에 다시 그림)
@@ -6489,7 +6777,7 @@ window.CocLive = (() => {
     liveRaf = setTimeout(go, 120);
   }
   const liveBoardRows = () => ((liveRows[boardView] || {}).rows || []);
-  const boardSrc = e => (e.src === "live" ? " · " + (e.at ? fmtTime(e.at) + " 수정" : "실시간") : " · 파일");
+  const boardSrc = e => (e.src === "live" ? " · " + (e.at ? fmtTime(e.at) + " 수정" : "실시간") : e.src === "wait" ? " · 아직 참가 전(링크에 담긴 모습)" : " · 파일");
   const liveSheetBase = () => location.href.split("#")[0];
   const liveBoardSeg = tb => "#board." + tb.t + "." + tb.k + (tb.title ? "." + b64u(new TextEncoder().encode(tb.title)) : "");
   const liveBoardLink = tb => liveSheetBase() + liveBoardSeg(tb);
@@ -6547,7 +6835,7 @@ window.CocLive = (() => {
     head.appendChild(Object.assign(document.createElement("b"), { textContent: "세션 · " + (tb.title || "이름 없음") }));
     const bad = !!r.err || liveOffline();
     head.appendChild(mkSpan("live-st" + (bad ? " bad" : ""), r.err ? "⚠ " + r.err : liveOffline() ? "○ 오프라인 — 다시 연결되면 이어서 받아요" : r.loading ? "불러오는 중…" :
-      r.locked ? "종료한 세션 · " + r.rows.length + "명 — 종료할 때의 시트예요(고쳐도 안 바뀜)" : "● 실시간 · " + r.rows.length + "명"));
+      r.locked ? "종료한 세션 · " + r.rows.length + "명 — 종료할 때의 시트예요(고쳐도 안 바뀜)" : "● 실시간 · " + r.rows.length + "명" + (waitRows().length ? " · 참가 전 " + waitRows().length + "명" : "")));
     const acts = document.createElement("div");
     acts.className = "rb-row";
     const btn = (label, fn, cls) => { const b = Object.assign(document.createElement("button"), { type: "button", className: "btn small" + (cls ? " " + cls : ""), textContent: label }); b.addEventListener("click", fn); acts.appendChild(b); };
@@ -6596,14 +6884,14 @@ window.CocLive = (() => {
       const yes = await askConfirm(name + " 세션을 서버에서 지울까요?", "지우면 이 세션에 올라온 시트와 세션 로그가 서버에서 전부 없어지고, 되돌릴 수 없어요(플레이어 브라우저의 시트는 그대로예요). 「내 목록에서만 빼기」는 서버엔 그대로 둬요 — 다시 보려면 키퍼 보드 링크가 있어야 해요.", "지우기", true);
       alt.remove();
       if (only) {
-        liveTables = liveTables.filter(x => x.t !== tb.t); saveLiveTables(tb.t); liveUnwatch(tb.t); boardGo(BOARD_LIST);
+        liveTables = liveTables.filter(x => x.t !== tb.t); saveLiveTables(tb.t); liveUnwatch(tb.t); waitClear(tb.t); boardGo(BOARD_LIST);
         setStatus(name + " 세션을 내 목록에서 뺐어요. 키퍼 보드 링크로 열면 다시 들어와요.");
       }
       if (!yes) return;
       try { await LIVE.dropTable(tb.t); } catch (err) { setStatus("지우지 못했어요 — " + LIVE.why(err), true); return; }
       Object.keys(liveMap).filter(id => liveMap[id].t === tb.t).forEach(id => { const at = liveAfter(id); setLive(id, null); liveCut(id, at); delete liveSent[id]; liveStopGrow(id); liveStopShare(tb.t); }); // 이 세션에 올렸던 내 KPC도 연결을 끊음(지운 세션에 다시 올라가지 않게)
       liveBackupSoon(); // 계정 사본의 세션 연결도 뗌
-      liveTables = liveTables.filter(x => x.t !== tb.t); saveLiveTables(tb.t); liveUnwatch(tb.t); boardGo(BOARD_LIST);
+      liveTables = liveTables.filter(x => x.t !== tb.t); saveLiveTables(tb.t); liveUnwatch(tb.t); waitClear(tb.t); boardGo(BOARD_LIST);
       setStatus(name + " 세션을 서버에서 지웠어요.");
     }, "danger");
     acts.lastChild.style.marginLeft = "auto"; // 도구 줄의 「삭제」처럼 오른쪽 끝에 떨어뜨려 둠
@@ -6756,6 +7044,7 @@ window.CocLive = (() => {
     boardTab = "cards";
     setBoard(true);
     mkDone(); // 키퍼 키가 주소창에 남지 않게 + 새로 고침하면 지운 세션이 되살아나지 않게(2026-12-22)
+    waitHello(m[1]);
     return true;
   }
 
@@ -9863,6 +10152,10 @@ window.CocLive = (() => {
     const logs = gl(mine).concat(gl(theirs).filter(x => !has(gl(mine), x))).slice(-40);
     if (logs.length) out.growLogs = cp(logs);
     done.add("growLogs");
+    // 공유 링크의 초대 번호: 묻지 않고 나중에 공유한 쪽(번호는 처음 만든 것이 갈리지 않으면 같음)
+    done.add("iv");
+    const ivs = [mine.iv, theirs.iv].filter(x => x && x.k).sort((a, b) => (b.at || 0) - (a.at || 0));
+    if (ivs.length) out.iv = cp(ivs[0]); else delete out.iv;
     // 한쪽은 그 로그로 시나리오 정리까지 마쳐서 성공 체크를 다 풀었는데 다른 쪽에 같은 로그의 체크가 늦게 붙은 경우: 체크를 되살리지 않음(두 번 성장하지 않게)
     const late = (a, b, bg) => { const n = gl(a).filter(x => !has(gl(base), x)); return n.length > 0 && n.every(x => has(gl(b), x)) && !same(sg[0], bg); };
     const lateM = late(mine, theirs, sg[2]), lateT = late(theirs, mine, sg[1]);
@@ -10982,6 +11275,7 @@ window.CocLive = (() => {
     if (Object.keys(liveMap).some(liveOf)) { liveEnsureConn(); livePushAll(); }
     if (liveSync) { liveWatchAll(); return; }
     liveLostSoon();
+    setTimeout(ivWatchAll, 1500); // 공유한 시트에 온 초대(메이킹 링크 등 먼저 묻는 창 뒤에)
     paintAcct();
     LIVE.onAccount(a => {
       const was = !!(liveAcct && liveAcct.google);
