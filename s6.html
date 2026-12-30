@@ -356,6 +356,42 @@ td.val { width: 1%; white-space: nowrap; text-align: right; }
 .sec-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .sec-old .ta-print { min-height: 0; padding: 8px 11px; margin-bottom: 6px; border-radius: 6px; background: var(--surface-2); overflow-wrap: anywhere; }
 .empty-hint { margin: 0; font-size: 13px; color: var(--muted); }
+/* 유물 목록(O / X · 이름 · 효과) */
+.rl { display: grid; gap: 6px; margin-top: 12px; }
+.notes2 .rl { grid-column: 1 / -1; margin-top: 0; }
+.rl-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 14px; }
+.rl-head small { font-size: 12px; color: var(--muted); }
+.rl-head .btn { margin-left: auto; }
+.rl-head i, .kp-rl b { font-style: normal; font-weight: 800; font-family: Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+.rl-o { color: var(--accent); }
+.rl-x { color: var(--neg); }
+.rl-list { display: grid; gap: 6px; }
+.rl-row { display: grid; grid-template-columns: 40px minmax(0, 2fr) minmax(0, 3fr) 28px; gap: 4px 8px; align-items: start; }
+.rl-ox { width: 40px; height: 38px; display: inline-grid; place-items: center; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 8px; background: var(--accent-soft); color: var(--accent); font: 800 20px/1 Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; padding: 0; }
+button.rl-ox { cursor: pointer; }
+.rl-row.off .rl-ox { border-color: var(--neg); background: transparent; color: var(--neg); }
+.rl-row.off .rl-n, .rl-row.off .rl-f { opacity: .5; }
+.rl-row textarea.fi, .sc-fields .sc-arts textarea.fi { min-height: 38px; }
+.rl-row .ta-print { min-height: 0; padding: 7px 2px; }
+.rl-row .ta-print:empty { display: none; }
+.rl-row .xbtn { height: 38px; }
+.rl-row > .rl-sc { grid-column: 2 / 4; margin-top: -2px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .rl-row { grid-template-columns: 40px minmax(0, 1fr) 28px; }
+  .rl-row > .rl-f { grid-column: 2; grid-row: 2; }
+  .rl-row > .rl-sc { grid-column: 2; }
+}
+/* 「변경 저장」 창의 아티팩트 칸 */
+.sc-arts { display: grid; gap: 6px; }
+.sc-arts > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 28px; gap: 6px; align-items: start; }
+.sc-arts .xbtn { height: 38px; }
+.sc-artadd { justify-self: start; }
+.sc-body .rl-put { height: 28px; margin-left: 8px; vertical-align: middle; }
+/* 키퍼 보드 카드 */
+.kp-rl { display: grid; gap: 3px; font-size: 14px; }
+.kp-rl > div { display: grid; grid-template-columns: 1.3em minmax(0, 1fr); gap: 6px; overflow-wrap: anywhere; }
+.kp-rl small { color: var(--muted); font-size: 13px; white-space: pre-wrap; }
+.kp-rl .off span { opacity: .55; }
 /* 다녀온 시나리오 */
 .scen { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .sc { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 9px 12px; display: grid; gap: 5px; }
@@ -815,6 +851,11 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
     <section class="notes2" aria-label="메모">
       <div class="field"><label for="n-items">소지품</label><textarea class="fi" id="n-items" data-bind="notes.items" placeholder="한 줄에 하나씩 적으면 「변경 저장」 때 얻은·잃은 소지품이 정리돼요"></textarea></div>
       <div class="field"><label for="n-back">백스토리</label><textarea class="fi" id="n-back" data-bind="notes.backstory"></textarea></div>
+      <div class="rl" id="relics" role="group" aria-labelledby="h-relic">
+        <div class="rl-head"><b id="h-relic">유물</b><small><i class="rl-o">O</i> 가지고 있음 · <i class="rl-x">X</i> 썼거나 잃음</small><button type="button" class="btn small" id="relicNew" data-html2canvas-ignore>유물 추가</button></div>
+        <p class="empty-hint" id="relicNone">시나리오가 끝날 때 「변경 저장」에 아티팩트를 적으면 여기에 저절로 들어와요.</p>
+        <div class="rl-list" id="relicList"></div>
+      </div>
       <div class="field wide" data-html2canvas-ignore><label for="n-secret">은닉 메모 · <span id="secHint">플레이어에겐 안 보이고 키퍼만 봐요</span></label><textarea class="fi" id="n-secret" maxlength="50000" autocomplete="off"></textarea><div class="sec-old" id="secOld"></div></div>
     </section>
   </main>
@@ -844,9 +885,9 @@ html.pf-on .wrap { padding-bottom: 120px; } /* 마지막 내용이 떠 있는 �
     <div class="sc-auto" id="scAuto"></div>
     <div class="sc-fields">
       <div class="field"><label for="scAfter">후유증</label><textarea class="fi" id="scAfter"></textarea></div>
-      <div class="field"><label for="scArt">아티팩트</label><textarea class="fi" id="scArt"></textarea></div>
       <div class="field"><label for="scSpell">주문</label><textarea class="fi" id="scSpell"></textarea></div>
-      <div class="field"><label for="scMemo">기타</label><textarea class="fi" id="scMemo"></textarea></div>
+      <div class="field wide"><label for="scMemo">기타</label><textarea class="fi" id="scMemo"></textarea></div>
+      <div class="field wide" role="group" aria-labelledby="scArtL"><label id="scArtL">아티팩트 (이름 / 효과) — 저장하면 시트의 「유물」 목록에 들어가요</label><div class="sc-arts" id="scArts"></div><button type="button" class="btn small sc-artadd" id="scArtAdd">＋ 하나 더</button></div>
     </div>
     <label class="sc-lostopt"><input type="checkbox" id="scLost"> 이 시나리오에서 로스트<small id="scLostWhy" hidden>로그의 마지막 체력이 0이에요</small></label>
     <div class="dlg-actions">
@@ -2445,6 +2486,7 @@ window.CocLive = (() => {
   function cleanChar(o) {
     if (!okId(o.id)) o.id = "x" + cyrb53(String(o.id));
     ["createdAt", "updatedAt"].forEach(k => { if (!Number.isFinite(o[k])) o[k] = 0; });
+    relicClean(o); // 유물 목록(sheet_live.js)
     if (o.iv !== undefined && !(isObj(o.iv) && typeof o.iv.k === "string" && /^[A-Za-z0-9_-]{20,40}$/.test(o.iv.k) && Number.isFinite(o.iv.at))) delete o.iv; // 공유 링크의 초대 번호(sheet_live.js)
     if (o.locked && !Number.isFinite(o.locked.at)) o.locked.at = 0;
     if (o.prevRoll !== undefined) o.prevRoll = isObj(o.prevRoll) ? cleanRoll(Object.assign({}, o.prevRoll)) : null;
@@ -4538,6 +4580,7 @@ window.CocLive = (() => {
     const n = sc.notes || {};
     add("후유증", n.after);
     add("아티팩트", n.artifact);
+    if (editable && n.artifact) relicOffer(sc, dl.lastChild);
     add("주문", n.spell);
     add("기타", n.memo);
     if (!dl.children.length) dl.appendChild(mkSpan("sc-none", "바뀐 것 없음"));
@@ -4550,7 +4593,7 @@ window.CocLive = (() => {
     const rows = [];
     [["spell", "주문"], ["artifact", "아티팩트"], ["after", "후유증"]].forEach(([k, label]) => {
       const all = [];
-      c.scen.forEach(sc => textLines(sc.notes && sc.notes[k]).forEach(x => { if (!all.includes(x)) all.push(x); }));
+      c.scen.forEach(sc => textLines(sc.notes && sc.notes[k]).forEach(x => { if (!all.includes(x) && !(k === "artifact" && relicHas(c, artParse(x)[0]))) all.push(x); }));
       if (!all.length) return;
       const d = document.createElement("div");
       d.append(Object.assign(document.createElement("b"), { textContent: label }), document.createTextNode(all.join(" · ")));
@@ -4559,6 +4602,7 @@ window.CocLive = (() => {
     return rows;
   }
   function paintScen() {
+    buildRelics();
     $("scenList").replaceChildren(...C.scen.map((sc, i) => scenCard(sc, i, true)));
     const empty = $("scenEmpty");
     empty.hidden = C.scen.length > 0 && (!!C.locked || viewMode); // 확정 전이면 「변경 저장」이 꺼진 까닭을 기록이 있어도 보여 줌(2026-12-30)
@@ -4582,7 +4626,7 @@ window.CocLive = (() => {
     $("scName").placeholder = "예: 시나리오 제목";
     const n = init.notes || {};
     $("scAfter").value = n.after || "";
-    $("scArt").value = n.artifact || "";
+    artFill(n.artifact || "");
     $("scSpell").value = n.spell || "";
     $("scMemo").value = n.memo || "";
     $("scLost").checked = !!init.lost;
@@ -4606,8 +4650,8 @@ window.CocLive = (() => {
     if (!scAnswer) return;
     const title = $("scName").value.trim();
     if (!title) { $("scErr").hidden = false; $("scName").focus(); return; }
-    if (!scenGrowReady()) return;
-    scAnswer({ title, lost: $("scLost").checked, notes: { after: $("scAfter").value.trim(), artifact: $("scArt").value.trim(), spell: $("scSpell").value.trim(), memo: $("scMemo").value.trim() } });
+    if (!scenGrowReady() || !artReady()) return;
+    scAnswer({ title, lost: $("scLost").checked, arts: artRead(), notes: { after: $("scAfter").value.trim(), artifact: artText(artRead()), spell: $("scSpell").value.trim(), memo: $("scMemo").value.trim() } });
   });
   $("scName").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("scOk").click(); } });
   $("scCancel").addEventListener("click", () => scAnswer && scAnswer(null));
@@ -4634,6 +4678,7 @@ window.CocLive = (() => {
     if (same) { same.changes = scenMergeChanges(same.changes, changes); same.notes = scenMergeNotes(same.notes, r.notes); same.upd = Date.now(); }
     else C.scen.push({ id: uid(), at: Date.now(), title: r.title, changes, notes: r.notes, before: C.snap }); // before = 이 기록을 지울 때 되돌릴 비교 기준
     scenTable(same || C.scen[C.scen.length - 1]); // 들어가 있는 세션·함께한 사람(sheet_live.js)
+    const gotArt = relicAdd(r.arts, same || C.scen[C.scen.length - 1]); // 아티팩트 → 유물 목록
     scenLostPut(same || C.scen[C.scen.length - 1], r.lost, !!same && same === pend, true); // 창에 그 기록의 상태가 보이고 있었을 때만 끔
     C.snap = snapOf();
     // 시나리오를 마쳤으니 그 시나리오의 키퍼 추천 기능은 지움(2026-12-21 사용자 요청 — 다음 시나리오 링크가 새 추천을 붙임)
@@ -4648,7 +4693,7 @@ window.CocLive = (() => {
     paintScen();
     buildSkills();
     refresh();
-    setStatus("「" + r.title + "」 기록을 남겼어요." + (cleared ? " 성공 체크 " + cleared + "개도 다 풀었어요." : "") + (recGone ? " 이 시나리오의 ★추천 기능도 지웠어요." : ""));
+    setStatus("「" + r.title + "」 기록을 남겼어요." + (gotArt.length ? " 유물 목록에 " + josa(gotArt.join(", "), "을", "를") + " 넣었어요." : "") + (cleared ? " 성공 체크 " + cleared + "개도 다 풀었어요." : "") + (recGone ? " 이 시나리오의 ★추천 기능도 지웠어요." : ""));
   });
   async function editScen(sc) {
     if (busy) return;
@@ -4658,12 +4703,13 @@ window.CocLive = (() => {
     if (!sc) { setStatus("그 사이 이 기록이 없어져서 고치지 못했어요(다른 기기에서 지웠을 수 있어요).", true); return; }
     const fixed = scenGrowApply(sc); // 성장·보상 수치를 고쳤으면 성장 칸·뒤 기록·비교 기준까지
     sc.title = r.title;
+    const wasArt = artParse((sc.notes || {}).artifact).map(x => relicKey(x.name)), gotArt = relicAdd(r.arts.filter(x => !wasArt.includes(relicKey(x.name))), sc); // 이번에 새로 적은 것만
     sc.notes = r.notes;
     scenLostPut(sc, r.lost, true);
     saveNow();
     paintScen();
     if (fixed.length) { buildSkills(); refresh(); }
-    setStatus("「" + r.title + "」 기록을 고쳤어요." + (fixed.length ? " " + fixed.join(", ") + " — 성장 칸에도 반영했어요." : ""));
+    setStatus("「" + r.title + "」 기록을 고쳤어요." + (gotArt.length ? " 유물 목록에 " + josa(gotArt.join(", "), "을", "를") + " 넣었어요." : "") + (fixed.length ? " " + fixed.join(", ") + " — 성장 칸에도 반영했어요." : ""));
   }
   async function deleteScen(sc) {
     if (busy) return;
@@ -4985,7 +5031,7 @@ window.CocLive = (() => {
   function freezeSheet(root, keep) {
     root.querySelectorAll("[data-html2canvas-ignore]").forEach(el => { if (!keep || !el.matches(keep)) el.remove(); });
     root.querySelectorAll("button").forEach(el => {
-      if (!el.classList.contains("gl-item")) { el.remove(); return; }
+      if (!el.classList.contains("gl-item") && !el.classList.contains("rl-ox")) { el.remove(); return; }
       const sp = document.createElement("span");
       sp.className = el.className;
       sp.append(...el.childNodes);
@@ -5579,7 +5625,7 @@ window.CocLive = (() => {
     if ((c.roll && c.roll.count) || (Array.isArray(c.ehist) && c.ehist.length)) return false;
     // 무기는 새 시트에 기본으로 들어가는 것(7판 「비무장」)은 빼고
     const defW = new Set((blankChar(c.mode).weapons || []).map(w => w && w.name).filter(Boolean));
-    if ((c.scen || []).length || (c.weapons || []).some(w => w && w.name && !defW.has(w.name))) return false;
+    if ((c.scen || []).length || relicsOf(c).length || (c.weapons || []).some(w => w && w.name && !defW.has(w.name))) return false;
     if (c.occ || secHas(c) || [c.back, c.notes].some(o => o && typeof o === "object" && Object.values(o).some(v => typeof v === "string" && v.trim()))) return false; // 직업 고름·배경·메모
     if (Object.values(c.skills || {}).some(s => s && (s.job || s.hobby || s.grow))) return false;
     if ((c.extra || []).some(x => x && (x.job || x.hobby || x.grow || (!x.dup && String(x.name || "").trim())))) return false;
@@ -5932,6 +5978,132 @@ window.CocLive = (() => {
     LIVE.sched.setAsked(x.id);
     if (!(await askConfirm("일정도 신청할까요?", "키퍼가 " + (v.title ? "「" + v.title + "」 " : "이 세션 ") + "날짜를 잡고 있어요(" + x.text + "). 티알 스케줄러에서 「신청하기」만 누르면 돼요 — 처음이면 구글 로그인을 한 번 해요.", "신청하러 가기", false, "나중에"))) return;
     if (!LIVE.sched.open(LIVE.sched.url(x))) setStatus("새 창이 막혔어요 — 맨 위의 「📅 일정 신청하기」를 눌러 주세요.", true);
+  }
+  // ===== 유물 목록(2026-12-31 사용자 요청: 시나리오를 끝낼 때 적은 아티팩트가 저절로 들어가게, 이름 / 효과, 체크 대신 O X) =====
+  // c.relics = [{ id, name, fx: 효과, on: true = O(가지고 있음) / false = X(썼거나 잃음), sc: 얻은 시나리오 이름, sid: 그 기록 }]. 비면 칸을 안 둠
+  function relicsOf(c) { return c && Array.isArray(c.relics) ? c.relics : []; }
+  function relicKey(t) { return String(t || "").replace(/[\s　]/g, "").toLowerCase(); }
+  function relicHas(c, a) { return !!a && relicsOf(c).some(x => relicKey(x.name) === relicKey(a.name)); }
+  function relicClean(o) {
+    if (o.relics === undefined) return;
+    const ids = new Set(), s = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+    o.relics = (Array.isArray(o.relics) ? o.relics : []).filter(x => x && typeof x === "object").slice(0, 200).map((x, i) => {
+      let id = typeof x.id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(x.id) ? x.id : "q" + i;
+      while (ids.has(id)) id += "_";
+      ids.add(id);
+      return { id, name: s(x.name, 300), fx: s(x.fx, 5000), on: x.on !== false, sc: s(x.sc, 300), sid: s(x.sid, 40) };
+    });
+    if (!o.relics.length) delete o.relics;
+  }
+  // 시나리오 기록의 글(한 줄에 하나, 「이름 / 효과」) ↔ 이름·효과. 빗금이 없는 옛 글은 통째로 이름
+  function artParse(text) { return textLines(text).map(l => { const i = l.indexOf(" / "); return i < 0 ? { name: l, fx: "" } : { name: l.slice(0, i).trim(), fx: l.slice(i + 3).trim() }; }); }
+  function artText(rows) { return rows.map(r => r.name + (r.fx ? " / " + r.fx.replace(/\s*\n\s*/g, " ") : "")).join("\n"); }
+  // 유물 목록에 넣음(그 시나리오에서 이미 넣은 이름은 빼고) → 넣은 이름들
+  function relicAdd(rows, sc) {
+    const have = relicsOf(C), put = [];
+    (rows || []).forEach(r => {
+      if (!r.name || have.concat(put).some(x => relicKey(x.name) === relicKey(r.name) && (!x.sid || x.sid === sc.id))) return;
+      put.push({ id: uid(), name: r.name.slice(0, 300), fx: r.fx.slice(0, 5000), on: true, sc: sc.title, sid: sc.id });
+    });
+    if (put.length) C.relics = have.concat(put);
+    return put.map(x => x.name);
+  }
+  // ---- 「변경 저장」 창의 이름 / 효과 칸 ----
+  function artRow(a) {
+    const d = document.createElement("div"), n = Object.assign(document.createElement("input"), { className: "fi", placeholder: "이름", autocomplete: "off", value: a.name }), f = Object.assign(document.createElement("textarea"), { className: "fi", placeholder: "효과", value: a.fx }), x = Object.assign(document.createElement("button"), { type: "button", className: "xbtn", textContent: "×" });
+    f.setAttribute("rows", "1");
+    n.setAttribute("aria-label", "아티팩트 이름");
+    f.setAttribute("aria-label", "아티팩트 효과");
+    x.setAttribute("aria-label", "이 줄 지우기");
+    n.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); f.focus(); } });
+    x.addEventListener("click", () => { d.remove(); if (!$("scArts").children.length) $("scArts").append(artRow({ name: "", fx: "" })); });
+    d.append(n, f, x);
+    return d;
+  }
+  function artSet(rows) { $("scArts").replaceChildren(...(rows.length ? rows : [{ name: "", fx: "" }]).map(artRow)); }
+  function artFill(text) { artSet(artParse(text)); }
+  const artAll = () => [...$("scArts").children].map(d => ({ name: d.children[0].value.trim(), fx: d.querySelector("textarea").value.trim(), el: d.children[0] }));
+  function artRead() { return artAll().filter(r => r.name).map(r => ({ name: r.name, fx: r.fx })); }
+  // 효과만 적고 이름을 비웠으면 말없이 버리지 않고 알림
+  function artReady() {
+    const bad = artAll().find(r => !r.name && r.fx);
+    if (!bad) return true;
+    setTimeout(() => bad.el.focus(), 0);
+    bad.el.placeholder = "이름을 적어 주세요";
+    bad.el.style.borderColor = "var(--neg)";
+    return false;
+  }
+  $("scArtAdd").addEventListener("click", () => { const r = artRow({ name: "", fx: "" }); $("scArts").append(r); r.children[0].focus(); });
+  // ---- 시트의 유물 목록 ----
+  function relicRow(x) {
+    const d = document.createElement("div"), from = C.scen.find(s => x.sid && s.id === x.sid), sc = (from && from.title) || x.sc;
+    const ox = Object.assign(document.createElement("button"), { type: "button" }), n = Object.assign(document.createElement("input"), { className: "fi rl-n", placeholder: "이름", autocomplete: "off", value: x.name }), f = Object.assign(document.createElement("textarea"), { className: "fi", placeholder: "효과", value: x.fx }), fw = document.createElement("div");
+    const now = () => relicsOf(C).find(y => y.id === x.id);
+    const show = on => { d.className = "rl-row" + (on ? "" : " off"); ox.className = "rl-ox"; ox.textContent = on ? "O" : "X"; ox.title = on ? "가지고 있어요 — 썼거나 잃었으면 눌러서 X로" : "썼거나 잃었어요 — 다시 얻었으면 눌러서 O로"; ox.setAttribute("aria-label", (x.name || "이 유물") + ": " + (on ? "O, 가지고 있음" : "X, 썼거나 잃음")); ox.setAttribute("aria-pressed", on ? "true" : "false"); };
+    show(x.on);
+    f.setAttribute("rows", "1");
+    n.setAttribute("aria-label", "유물 이름");
+    f.setAttribute("aria-label", "유물 효과");
+    fw.className = "rl-f";
+    fw.append(f);
+    const set = (k, v) => { const y = now(); if (!y) return; y[k] = v; saveSoon(); };
+    ox.addEventListener("click", () => { const y = now(); if (!y) return; y.on = !y.on; show(y.on); saveSoon(); });
+    n.addEventListener("input", () => set("name", n.value));
+    f.addEventListener("input", () => set("fx", f.value));
+    const del = Object.assign(document.createElement("button"), { type: "button", className: "xbtn", textContent: "×" });
+    del.setAttribute("aria-label", "이 유물 지우기");
+    del.addEventListener("click", async () => {
+      const y = now(), id = C && C.id;
+      if (!y || busy) return;
+      if ((y.name.trim() || y.fx.trim()) && !(await askConfirm("「" + (y.name.trim() || "이름 없음") + "」을(를) 유물 목록에서 지울까요?", "썼거나 잃은 거면 지우지 말고 O를 눌러 X로 바꿔도 돼요. 시나리오 기록에 적은 것은 그대로 남아요.", "지우기", true))) return;
+      if (!C || C.id !== id) return;
+      C.relics = relicsOf(C).filter(z => z.id !== x.id);
+      if (!C.relics.length) delete C.relics;
+      C.updatedAt = Date.now();
+      saveNow();
+      paintScen();
+    });
+    d.append(ox, n, fw, del);
+    if (sc) d.append(Object.assign(document.createElement("small"), { className: "rl-sc", textContent: "「" + sc + "」에서 얻음" }));
+    return d;
+  }
+  function buildRelics() {
+    const box = $("relics"), list = relicsOf(C);
+    if (!box) return;
+    $("relicList").replaceChildren(...list.map(relicRow));
+    $("relicList").querySelectorAll("textarea").forEach(t => { if (!viewMode) { fitTa(t); taLinks(t); } });
+    $("relicNone").hidden = list.length > 0;
+    box.toggleAttribute("data-html2canvas-ignore", !list.length); // 비었으면 이미지·보기 전용 시트엔 안 나옴
+  }
+  $("relicNew").addEventListener("click", () => {
+    if (!C || busy || viewMode) return;
+    C.relics = relicsOf(C).concat({ id: uid(), name: "", fx: "", on: true, sc: "", sid: "" });
+    buildRelics();
+    $("relicList").lastChild.querySelector("input").focus();
+    saveSoon();
+  });
+  // 전에 적은 기록(또는 목록에서 지운 것): 저절로 옮기지 않고 단추로. 자유롭게 적은 글이라 이름과 효과를 잘못 나눌 수 있음
+  function relicOffer(sc, row) {
+    const rows = artParse(sc.notes.artifact), left = rows.filter(a => !relicHas(C, a));
+    if (viewMode || !left.length || relicsOf(C).filter(x => x.sid === sc.id).length >= rows.length) return;
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "btn small rl-put", textContent: "유물 목록에 넣기" });
+    b.setAttribute("data-html2canvas-ignore", "");
+    b.addEventListener("click", () => {
+      const now = busy || !C ? null : scenNow(sc);
+      if (!now) return;
+      const got = relicAdd(left, now);
+      C.updatedAt = Date.now();
+      saveNow();
+      paintScen();
+      setStatus("유물 목록에 " + josa(got.join(", "), "을", "를") + " 넣었어요. 이름과 효과가 잘 나뉘었는지 봐 주세요.");
+    });
+    row.querySelector("dd").append(b);
+  }
+  // 키퍼 보드 카드
+  function kpRelics(c) {
+    const w = kpEl("div", "kp-rl");
+    w.append(...relicsOf(c).map(x => { const d = kpEl("div", x.on ? "" : "off"), t = kpEl("span", "", x.name || "이름 없음"); if (x.fx) t.append(" ", kpEl("small", "", x.fx)); d.append(kpEl("b", x.on ? "rl-o" : "rl-x", x.on ? "O" : "X"), t); return d; }));
+    return w;
   }
   // ===== 공유 링크로 받은 캐릭터를 키퍼 보드에(2026-12-30 사용자 요청) =====
   // 링크엔 캐릭터마다 하나인 초대 번호(c.iv.k)와 링크를 만든 때(ia)가 들어 있음. 키퍼가 세션을 고르면 iv/<번호>에 세션을 적고, 그 시트를 가진 사람에게 참가할지 물어봄.
@@ -6406,7 +6578,7 @@ window.CocLive = (() => {
     const hold = e.src === "wait", x = liveShareData(c), bad = hold ? e.bad : ksWhy(c), sec = String((c.notes || {}).secret || "").trim(), items = String((c.notes || {}).items || "").trim(), own = boardCanOpen(e);
     const cells = swapRows(), typed = cells.filter(r => c.ab[r.key].v != null && !c.ab[r.key].dice).length, rolls = c.mode === "all" ? c.roll.count : c.ehist.length;
     const late = liveED === "7" && c.locked && ageBand(c) && lockLeft(c) ? " · 나이 보정 남음" : ""; // 능력치가 더 바뀔 수 있음
-    const lost = kpLost(e, c), sig = JSON.stringify([x, sec, items, c.mode, !!c.locked, late, bad, own, typed, rolls, lost, hold ? e.no : 0]), old = kpCards.get(e.key);
+    const lost = kpLost(e, c), sig = JSON.stringify([x, sec, items, c.mode, !!c.locked, late, bad, own, typed, rolls, lost, hold ? e.no : 0, relicsOf(c)]), old = kpCards.get(e.key);
     if (old && old.sig === sig) return old.node;
     const now = () => boardChars().find(y => y.e.key === e.key) || { e, c }; // 카드에 안 나오는 칸(굴림 기록 등)만 바뀌면 카드를 다시 안 그리니, 누를 때 지금 시트로
     const show = n => (n == null ? "–" : String(n)), hobby = liveED === "6" ? "취미" : "관심";
@@ -6461,6 +6633,7 @@ window.CocLive = (() => {
       part("무기", l);
     }
     if (items) { const s = kpEl("div", "kp-bg kp-items"); s.append(kpText(c.id + "/소지품", "소지품", items, 200, 8)); w.append(s); } // 키퍼 보드에만(플레이어 보드엔 안 보냄)
+    if (relicsOf(c).length) part("유물", kpRelics(c)); // 이것도 키퍼 보드에만(스포일러)
     if (x.bg.length) part("배경 · 메모", kpBg(c, x.bg));
     if (x.scen.length) part("다녀온 시나리오", kpEl("span", "kp-none", x.scen.map(s => "「" + s + "」").join(" ")));
     const acts = kpEl("div", "kp-acts");
@@ -9711,7 +9884,7 @@ window.CocLive = (() => {
   }
   // 「변경 저장」 창에서: 적은 것은 이 시나리오 기록에 바로 남기고(로그를 올렸을 때처럼), 창은 목록을 새로 계산해 다시 엶
   async function scenMoreSave() {
-    const ids = ["scName", "scAfter", "scArt", "scSpell", "scMemo"], keep = ids.map(id => $(id).value), lost = $("scLost").checked, title = keep[0].trim(), target = C.id;
+    const ids = ["scName", "scAfter", "scSpell", "scMemo"], keep = ids.map(id => $(id).value), arts = artAll().map(r => ({ name: r.name, fx: r.fx })), lost = $("scLost").checked, title = keep[0].trim(), target = C.id;
     if (!title) { $("scErr").hidden = false; $("scName").focus(); return; }
     $("scCancel").click();
     const pend = scenPendingLog(), same = pend && scenKey(pend.title) === scenKey(title) ? pend : await scenAskSame(title);
@@ -9730,6 +9903,7 @@ window.CocLive = (() => {
     }
     $("addScen").click();
     ids.forEach((id, i) => { $(id).value = keep[i]; });
+    artSet(arts);
     $("scLost").checked = lost;
     fitAllTa();
   }
@@ -9906,6 +10080,7 @@ window.CocLive = (() => {
     if (logs.length) prev.logs = logs.slice(-20);
     if (sc.tb) prev.tb = tbMerge(prev.tb, sc.tb);
     scenLostPut(prev, sc.lost);
+    relicsOf(C).forEach(x => { if (x.sid === sc.id) x.sid = prev.id; });
     C.scen = C.scen.filter(x => x !== sc);
     saveNow();
     paintScen();
@@ -10322,6 +10497,19 @@ window.CocLive = (() => {
       return (prefer === "theirs") === !!t ? cp(m || t) : null;
     }).filter(Boolean).concat((Array.isArray(mine.extra) ? mine.extra : []).filter(x => x && !x.id).map(cp));
 
+    // 유물: 한쪽에서 새로 생긴 줄은 둘 다 남김, 같은 줄은 이름·효과·O/X 따로
+    done.add("relics");
+    const rlOf = c => new Map((Array.isArray(c.relics) ? c.relics : []).map(x => [x.id, x])), RB = rlOf(base), RM = rlOf(mine), RT = rlOf(theirs);
+    const relics = [...RM.keys(), ...[...RT.keys()].filter(id => !RM.has(id))].map(id => {
+      const b = RB.get(id), m = RM.get(id), t = RT.get(id), nm = "유물 「" + ((m || t).name || "이름 없음") + "」";
+      if (m && t) { const r = cp(m); [["name", "이름"], ["fx", "효과"], ["on", "O/X"]].forEach(([f, l]) => { if (takeT(side((b || {})[f], m[f], t[f]), ["relics", id, f], nm + " " + l)) r[f] = cp(t[f]); }); return r; }
+      if (!b) return cp(m || t);
+      if (same(b, m || t)) return null;
+      hit(["relics", id], nm + "(한쪽은 지움)");
+      return (prefer === "theirs") === !!t ? cp(m || t) : null;
+    }).filter(Boolean);
+    if (relics.length) out.relics = relics; else delete out.relics;
+
     // 은닉 메모: 세션마다. 한쪽에 그 세션 자리가 아예 없으면 지운 게 아니라 모르는 것 → 있는 쪽을 살림. 글이 같으면 세션 이름은 계정 쪽(두 기기가 이름만 번갈아 올리지 않게)
     done.add("secrets");
     const [sb, sm, st] = [base, mine, theirs].map(c => c.secrets || {});
@@ -10353,9 +10541,10 @@ window.CocLive = (() => {
     if (k === "occ") return cut((OCC_BY_KEY[c.occ] || {}).name || "직접 입력");
     if (h.path[1] === "img") return c.prof.img ? "있음" : "없음";
     if (k === "secrets") return cut(((c.secrets || {})[h.path[1]] || {}).text || "");
-    const row = k === "extra" ? (c.extra || []).find(x => x.id === h.path[1]) : null;
-    if (k === "extra" && !h.path[2]) return row ? "있음" : "지움";
-    const v = k === "extra" ? (row || {})[h.path[2]] : h.path.reduce((o, p) => (o == null ? o : o[p]), c);
+    const row = k === "extra" || k === "relics" ? (c[k] || []).find(x => x.id === h.path[1]) : null;
+    if ((k === "extra" || k === "relics") && !h.path[2]) return row ? "있음" : "지움";
+    if (k === "relics" && h.path[2] === "on") return row && row.on ? "O" : "X";
+    const v = k === "extra" || k === "relics" ? (row || {})[h.path[2]] : h.path.reduce((o, p) => (o == null ? o : o[p]), c);
     return v === true ? "체크함" : v === false ? "체크 안 함" : v == null ? "비어 있음" : typeof v === "object" ? "고름" : cut(v);
   }
 
