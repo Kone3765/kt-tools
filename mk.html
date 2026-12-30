@@ -218,6 +218,7 @@ textarea.fallback { width: 100%; min-height: 6em; font: inherit; font-size: 13px
 //   g/<세션>/<캐릭터 id> = { id, at, title, s: 성공한 기능 이름 JSON, q: 최근에 보낸 성장 체크들 JSON } (키퍼가 세션 로그로 보낸 성장 체크 → 그 시트를 올린 플레이어만 읽음)
 //                    + lk 확정 요청, rc ★추천 고침, pt: 같은 세션 다른 사람들 JSON [[캐릭터, 플레이어], …] (「다녀온 시나리오」의 「함께한 사람」 — 세션을 지우거나 플레이어 보드를 꺼도 시트에 이름이 남게)
 //   iv/<초대 번호>    = { t: 세션, title, at, no: true(안 하겠다고 함) } — 공유 링크에 든 번호로 키퍼가 그 시트를 가진 사람을 부름. 번호를 아는 사람(링크를 받은 사람)만 읽고, 적는 건 그 세션 키퍼만
+//   sh/<번호>         = { d: 공유한 시트(packShare 글자), by: 올린 uid, at } — 짧은 공유 링크(#sh.<번호>). 번호를 아는 사람은 로그인 없이 읽음, 고칠 수는 없고 올린 사람만 지움(1년이 지난 것은 누구나)
 //   so/<세션>         = true (키퍼가 플레이어 보드를 켬)
 //   s/<세션>/<uid>/<캐릭터 id> = { d: JSON(shareClean 모양: 이름·능력치·상태·기능 포인트·무기·시나리오 제목 — 굴림 기록·소지품은 없음), at }. 배경·메모는 길어서 <캐릭터 id>~1, ~2 … 칸에 나눠 담음(한 칸 12,000자 한도) (so가 true일 때만 그 세션에 시트를 올린 플레이어가 읽음. 쓰는 건 본인, 빠졌거나 옛날 거면 키퍼 보드가 c를 보고 대신 채움)
 //   u/<uid>/<캐릭터 id> = { d, u: 사본 버전(늘 커지기만 함), at, app, ih: 그림 표시, lt: 들어가 있는 세션 { t, title, at }, b: 어느 버전 위에 썼는지, w: 올릴 때마다 붙이는 표(누가 올린 것인지 알아보게) }, ui/<uid>/<캐릭터 id> = 이미지 (구글 로그인한 사람의 계정 백업 — 본인만)
@@ -851,6 +852,35 @@ window.CocLive = (() => {
     }, e => onErr && onErr(why(e)));
     return () => { dead = true; if (off) off(); };
   }
+  // ---- 짧은 공유 링크(2026-12-31 사용자 결정) ----
+  const SH_DB = CFG.databaseURL + "/", SH_RE = /^[A-Za-z0-9_-]{20,40}$/, SH_MS = 365 * 864e5;
+  const slow = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("network timeout")), ms))]);
+  async function putSheet(d) {
+    if (d.length > 150000) throw new Error("TOO_LONG");
+    const { D, db, uid } = await slow(init(), 9000), id = rid(22);
+    await slow(D.set(D.ref(db, "sh/" + id), { d, by: uid, at: D.serverTimestamp() }), 8000);
+    return id;
+  }
+  async function dropSheet(id) { const { D, db } = await init(); await D.remove(D.ref(db, "sh/" + id)); }
+  // → { d } | { old: true }(1년이 지남) | null(없음). 못 닿으면 두 번 더 해 보고 오류. 로그인이 필요 없어서 SDK 없이 바로 읽음
+  async function getSheet(id) {
+    if (!SH_RE.test(id)) return null;
+    for (let i = 0; ; i++) {
+      const c = new AbortController(), tm = setTimeout(() => c.abort(), 9000);
+      try {
+        const r = await fetch(SH_DB + "sh/" + id + ".json", { cache: "no-store", signal: c.signal });
+        if (!r.ok) throw new Error("network " + r.status);
+        const x = await r.json();
+        if (!x || typeof x.d !== "string") return null;
+        if (Date.now() - Number(x.at) < SH_MS) return { d: x.d };
+        fetch(SH_DB + "sh/" + id + ".json", { method: "DELETE" }).catch(() => {});
+        return { old: true };
+      } catch (e) {
+        if (i >= 2) throw new Error("network");
+        await new Promise(res => setTimeout(res, 700 * (i + 1)));
+      } finally { clearTimeout(tm); }
+    }
+  }
   // ---- 공유 링크로 부르는 초대(2026-12-30 사용자 요청) ----
   const IV_RE = /^[A-Za-z0-9_-]{20,40}$/;
   const newInvite = () => rid(22);
@@ -1476,7 +1506,7 @@ window.CocLive = (() => {
   document.addEventListener("pointerup", () => { if (press) press.end = Date.now() + 100; }, true); // 클릭은 뗀 바로 뒤에 옴
   ["click", "pointercancel", "change", "input", "keydown"].forEach(n => document.addEventListener(n, () => { press = null; }, true));
   const held = el => !!press && !!el && Date.now() < press.end && el.contains(press.el);
-  return { sched, held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, setLost, watchLost, dropTable, isClosed, watchTable, IV_RE, newInvite, sendInvite, refuseInvite, dropInvite, watchInvite, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
+  return { sched, held, uSame, secNew, secKnow, secHold, helpButton, boardLink, toOpener, plainClick, winName, put, createTable, keeperKey, joinKeeper, pushChar, forgetSent, listMine, lockTable, setLost, watchLost, dropTable, isClosed, watchTable, putSheet, dropSheet, getSheet, IV_RE, newInvite, sendInvite, refuseInvite, dropInvite, watchInvite, sendGrow, sendLock, sendRec, sendParty, shareNames, putLog, dropLog, watchLogs, kickChar, clearKick, clearMark, dropShare, watchLock, watchSlot, myUid, imgMark, watchGrow, setShare, watchShareOn, shareClean, pushShare, pushShareFor, watchShares, PIC_MAX, onConn, why, T_RE, K_RE,
     onAccount, googleLogin, logout, backupChar, uploaded, kept, atLatest, slotOf, listBackups, backupImg, dropBackup, loadAcctTables, saveAcctTables, mkPart, mkMerge, mkURL, mkRead, syncedU, markSynced, baseOf, baseWas, forgetSync, ownU, deadAt, tidyWith, savedWith, watchBackup };
 })();
 </script>
