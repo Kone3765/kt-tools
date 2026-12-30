@@ -4874,9 +4874,37 @@ window.CocLive = (() => {
     x.scen = x.scen.map(sc => Object.assign({}, sc, { before: undefined, logs: undefined, tb: undefined }));
     return x;
   }
+  // 링크를 짧게(디스코드는 한 번에 2,000자까지): 0·빈칸처럼 받는 쪽 normalize가 채워 주는 값은 뺌. 칸마다 빼 보고, 풀었을 때 원래와 똑같지 않으면 그 칸은 그대로 둠
+  function shareSlim(c) {
+    const cut = x => {
+      if (Array.isArray(x)) return x.map(v => { const y = cut(v); return y === undefined ? v : y; });
+      if (!x || typeof x !== "object") return x === null || x === "" || x === 0 || x === false ? undefined : x;
+      const o = {};
+      Object.keys(x).forEach(k => { const y = cut(x[k]); if (y !== undefined && !(Array.isArray(y) && !y.length)) o[k] = y; });
+      return Object.keys(o).length ? o : undefined;
+    };
+    // 기능은 하나도 안 찍은 줄만 통째로 뺌(없는 줄은 0으로 봄). 찍은 줄 안의 0은 받는 쪽이 안 채워 줘서 그대로 둠
+    const none = x => !!x && typeof x === "object" && Object.values(x).every(v => !v), flat = v => (Array.isArray(v) ? v.map(flat) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, flat(v[k])])) : v);
+    const used = m => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => !none(v)));
+    // 만든·고친 시각은 받은 화면에 안 나와서 견줄 때 뺌
+    const look = x => { const n = normalize(copyOf(x)); n.skills = used(n.skills); n.createdAt = n.updatedAt = 0; return JSON.stringify(flat(n)); };
+    try {
+      const want = look(c);
+      let out = c;
+      Object.keys(c).forEach(k => {
+        // 칸을 통째로 빼 보고(손대지 않은 기본 무기 등), 안 되면 안의 빈 값만 뺌
+        for (const y of [undefined, k === "skills" ? used(c[k]) : cut(c[k])]) {
+          const t = Object.assign({}, out);
+          if (y === undefined) delete t[k]; else t[k] = y;
+          if (look(t) === want) { out = t; break; }
+        }
+      });
+      return out;
+    } catch (e) { return c; }
+  }
   const shareSig = o => cyrb53(SALT + "|share3|" + JSON.stringify({ app: o.app, ok: o.ok, c: o.c }));
   async function packShare(c) {
-    const o = { app: SHARE_APP, v: 3, ok: verify(c).ok, c: shareCopy(c) };
+    const o = { app: SHARE_APP, v: 3, ok: verify(c).ok, c: shareSlim(shareCopy(c)) };
     o.sig = shareSig(o);
     if (LIVE && c.iv) { o.iv = c.iv.k; o.ia = c.iv.at; }
     const raw = new TextEncoder().encode(JSON.stringify(o));
@@ -4894,7 +4922,8 @@ window.CocLive = (() => {
       ivStamp(C);
       const url = liveSheetBase() + "#share." + (await packShare(C));
       const ed = SHARE_APP === "coc7-chara-sheet" ? "7판" : "6판";
-      const text = "[CoC " + ed + " 캐릭터 시트] 링크를 열면 보기 전용으로 볼 수 있어요\n" + url;
+      let text = "[CoC " + ed + " 캐릭터 시트] 링크를 열면 보기 전용으로 볼 수 있어요\n" + url;
+      if (text.length > 2000) text = text.replace(" 링크를 열면 보기 전용으로 볼 수 있어요", "");
       copyText(text, "공유 링크를 복사했어요. 받은 사람은 보기 전용으로 봐요." + (LIVE ? " 키퍼가 키퍼 보드에 올리면 여기에 참가할지 묻는 창이 떠요." : "") + (text.length > 2000 ? " ⚠ 2,000자가 넘어서 디스코드엔 안 붙을 수 있어요(배경 글을 줄이면 짧아져요)." : ""));
     } catch (e) { setStatus("공유 링크를 만들지 못했어요. 다시 눌러 주세요.", true); }
   });
