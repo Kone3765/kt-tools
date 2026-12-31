@@ -1725,7 +1725,7 @@ window.CocLive = (() => {
   }
   // ---- 세션 로그 공유(2026-12-22 사용자 요청) ----
   const LOG_MAX = 90000;
-  const logRow = x => [String(x[0] || "").slice(0, 60), String(x[1] || "").slice(0, 60), x[2] === 2 ? 2 : x[2] ? 1 : 0, x[3] ? 1 : 0];
+  const logRow = x => [String(x[0] || "").slice(0, 60), String(x[1] || "").slice(0, 60), x[2] === 2 || x[2] === 3 ? x[2] : x[2] ? 1 : 0, x[3] ? 1 : 0]; // 성공: 2 = 보너스 주사위, 3 = 수치를 더해서
   const logJson = v => { let a = null; try { a = JSON.parse(v); } catch (e) {} return (Array.isArray(a) ? a : []).filter(Array.isArray); };
   const logRows = a => a.filter(x => x.length < 5).slice(0, 4000).map(logRow).filter(x => x[0] && x[1] && !x[3]);
   // 체력 줄(로스트 표시용, 2026-12-23): 이름마다 마지막 체력 하나씩 [이름, "HP", 0, 0, 체력] — 판정 줄들 뒤에 붙임. 나중에 바뀐 이름이 뒤
@@ -9640,12 +9640,15 @@ window.CocLive = (() => {
         const m = line.match(/^(.*?)[(（]\s*1D100\s*(?:<=|＜＝|≦)[^)）]*[)）](.*)$/i);
         if (!m || !/<=|＜＝/.test(m[1])) return; // 판정 명령(cc<=, ccb<= …)이 있는 줄만
         // 「cc<=62 듣기」「scc<=60 촉수」「cc-1<=75 민첩」「CC(1)<=70 관찰력」「cc2<=25 근접전(격투)」「cc<=60h 설득」「ccb<=65 관찰력」 → 기능 이름만
-        const name = m[1].replace(/^\s*(?:x\d+\s+)?s?[A-Za-z]+(?:\(\s*[+-]?\d+\s*\)|[+-]?\d+)?\s*(?:<=|＜＝)\s*[\d+\-*/()]+(?:[rhec](?=\s|$))?\s*/i, "").trim();
+        const name = m[1].replace(/^\s*(?:x\d+\s+)?s?[A-Za-z]+(?:\(\s*[+-]?\d+\s*\)|[+-]?\d+)?\s*(?:<=|＜＝)\s*[\d+\-*/()]+(?:\s*[+\-*/]\s*\d+[\d+\-*/()]*)*(?:[rhec](?=\s|$))?\s*/i, "").trim();
         const res = m[2].split(/[＞>]/).pop().trim();
         const ok = /성공|스페셜|크리티컬|成功|スペシャル|クリティカル|success|special|critical/i.test(res) && !/실패|펌블|失敗|ファンブル|fail|fumble/i.test(res);
         // 보너스 주사위를 쓴 성공은 ok가 2(7판 룰북 p.92: 성공해도 성장 표시를 안 함) — 결과의 「주사위[1]」, 없으면 명령의 cc(1)·cc2로 앎
         const bd = (m[2].split(/[＞>]/)[0].match(/\[\s*([+-]?\d+)/) || m[1].match(/^\s*(?:x\d+\s+)?s?cc\(?\s*([+-]?\d+)/i) || [])[1];
-        if (name) rolls.push({ tab, who, name, res, ok: ok && bd > 0 ? 2 : ok, secret: /^\s*(?:x\d+\s+)?s/i.test(m[1]) });
+        // 기능치에 수치를 더한 판정(「ccb<=50+20」)의 성공은 ok가 3 — 6판에선 성장 안 함(2026-12-31 사용자). 더하고 빼서 결국 줄었으면 아님
+        const ex = ((m[1].match(/(?:<=|＜＝)\s*([\d+\-*/()\s]+)/) || [])[1] || "").replace(/[\s()]/g, "");
+        const up = /^\d+(?:[+-]\d+)+[+-]?$/.test(ex) ? (ex.replace(/^\d+/, "").match(/[+-]\d+/g) || []).reduce((n, y) => n + Number(y), 0) > 0 : /\+\d/.test(ex);
+        if (name) rolls.push({ tab, who, name, res, ok: ok && bd > 0 ? 2 : ok && up ? 3 : ok, secret: /^\s*(?:x\d+\s+)?s/i.test(m[1]) });
       });
     });
     return rolls;
@@ -9832,7 +9835,7 @@ window.CocLive = (() => {
     return r ? r.tr.querySelector(".okbox") : null;
   }
   const liveNotSkill = name => LIVE_NOT_SKILL.test(name) && !/비밀\s*지식/.test(name); // 「지식」이 들어 있다고 「비밀 지식」을 능력치 판정으로 보고 버리던 것
-  // 판정들 → { got: 기능 → 성공 횟수, fresh: got 가운데 시트에 없는 룰북 기능(넣으면 줄을 만듦), bon: 보너스 주사위(CC1·CC2 등)로만 성공한 기능 — 성장 안 함(6판 시트도, 2026-12-31 사용자), off: 성장 없는 기능, not: 기능이 아닌 판정, unk: 시트에 없는 이름 }
+  // 판정들 → { got: 기능 → 성공 횟수, fresh: got 가운데 시트에 없는 룰북 기능(넣으면 줄을 만듦), bon: 보너스 주사위(CC1·CC2 등)로만, 6판은 수치를 더해서(ccb<=50+20)만 성공한 기능 — 성장 안 함(2026-12-31 사용자), off: 성장 없는 기능, not: 기능이 아닌 판정, unk: 시트에 없는 이름 }
   function liveTally(entries, rolls) {
     const t = { got: new Map(), fresh: new Set(), bon: new Set(), off: new Set(), not: new Set(), unk: new Set() }, plain = new Set();
     rolls.forEach(x => {
@@ -9847,7 +9850,7 @@ window.CocLive = (() => {
       }
       if (e.off) { t.off.add(e.label); return; }
       t.got.set(e.label, (t.got.get(e.label) || 0) + 1);
-      if (x.ok !== 2) plain.add(e.label);
+      if (x.ok !== 2 && !(x.ok === 3 && liveED === "6")) plain.add(e.label);
     });
     t.got.forEach((_, l) => { if (!plain.has(l)) t.bon.add(l); });
     return t;
@@ -10077,7 +10080,7 @@ window.CocLive = (() => {
     }
     return (v.t.unk.size ? [unk] : []).concat([
       v.old.length && "이미 " + v.by + " 넣어서 뺀 기능: " + v.old.join(", "),
-      v.t.bon.size && "보너스 주사위(CC1·CC2 등)로만 성공한 기능은 성장하지 않아서" + (liveED === "7" ? "(룰북 p.92)" : "") + " 꺼 뒀어요: " + [...v.t.bon].join(", "),
+      v.t.bon.size && (liveED === "7" ? "보너스 주사위(CC1·CC2 등)로만 성공한 기능은 성장하지 않아서(룰북 p.92)" : "기능치에 수치를 더한 판정(ccb<=50+20 등)으로만 성공한 기능은 성장하지 않아서") + " 꺼 뒀어요: " + [...v.t.bon].join(", "),
       v.t.off.size && "성장 없는 기능: " + [...v.t.off].join(", "),
       not.length && "기능이 아닌 판정 " + not.length + "가지(" + not.slice(0, 6).join(", ") + (not.length > 6 ? " …" : "") + ")는 뺐어요"
     ].filter(Boolean).map(x => mkSpan("grow-note", x)));
@@ -11071,7 +11074,7 @@ window.CocLive = (() => {
       scenLogRun(rolls, String(cyrb53(html)), file.name);
     }, () => setStatus("파일을 읽지 못했어요.", true));
   }
-  // rolls = [{ who, name, ok(2 = 보너스 주사위로 성공), secret }] (파일에서 읽었거나 세션에 공유된 로그), hash = 로그 HTML 해시(같은 로그로 두 번 성장 막기), fname = 로그 이름
+  // rolls = [{ who, name, ok(2 = 보너스 주사위로, 3 = 수치를 더해서 성공), secret }] (파일에서 읽었거나 세션에 공유된 로그), hash = 로그 HTML 해시(같은 로그로 두 번 성장 막기), fname = 로그 이름
   function scenLogRun(rolls, hash, fname) {
     const target = C.id, entries = liveSkillEntries(C), hand = new Map(), hp = rolls.hp || [], lostBox = {};
     const who = [...new Set(rolls.concat(hp).map(x => x.who))], okOf = n => rolls.filter(x => x.who === n && x.ok).length;

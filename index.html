@@ -853,7 +853,7 @@ window.CocLive = (() => {
   }
   // ---- 세션 로그 공유(2026-12-22 사용자 요청) ----
   const LOG_MAX = 90000;
-  const logRow = x => [String(x[0] || "").slice(0, 60), String(x[1] || "").slice(0, 60), x[2] === 2 ? 2 : x[2] ? 1 : 0, x[3] ? 1 : 0];
+  const logRow = x => [String(x[0] || "").slice(0, 60), String(x[1] || "").slice(0, 60), x[2] === 2 || x[2] === 3 ? x[2] : x[2] ? 1 : 0, x[3] ? 1 : 0]; // 성공: 2 = 보너스 주사위, 3 = 수치를 더해서
   const logJson = v => { let a = null; try { a = JSON.parse(v); } catch (e) {} return (Array.isArray(a) ? a : []).filter(Array.isArray); };
   const logRows = a => a.filter(x => x.length < 5).slice(0, 4000).map(logRow).filter(x => x[0] && x[1] && !x[3]);
   // 체력 줄(로스트 표시용, 2026-12-23): 이름마다 마지막 체력 하나씩 [이름, "HP", 0, 0, 체력] — 판정 줄들 뒤에 붙임. 나중에 바뀐 이름이 뒤
